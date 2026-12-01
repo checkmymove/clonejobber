@@ -18,7 +18,7 @@ import {
   RequestInventoryCard,
   RequestLocationCard,
 } from "@/components/requests/request-inline-cards";
-import { hasRemovalService } from "@/lib/requests/edit-snapshot";
+import { hasRemovalService, routeAddresses } from "@/lib/requests/edit-snapshot";
 import { ClientContactCard } from "@/components/funnel/client-contact-card";
 import { FunnelHistoryCard } from "@/components/funnel/funnel-history-card";
 import { getClientContact } from "@/lib/clients/queries";
@@ -219,7 +219,9 @@ export default async function ServicoDetailPage({ params }: { params: Promise<{ 
             <AddressCard title="Delivery address" address={j.delivery_address} />
           </>
         )}
-        <RouteEstimateCard collection={pickup} delivery={delivery} />
+        <RouteEstimateCard
+          {...(snapshot ? routeAddresses(snapshot) : { collection: pickup, delivery })}
+        />
 
         <LabourCard
           jobId={j.id}

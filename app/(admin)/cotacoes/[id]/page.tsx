@@ -26,7 +26,7 @@ import {
   RemovalServiceCard,
   RequestLocationCard,
 } from "@/components/requests/request-inline-cards";
-import { hasRemovalService } from "@/lib/requests/edit-snapshot";
+import { hasRemovalService, routeAddresses } from "@/lib/requests/edit-snapshot";
 import { ClientContactCard } from "@/components/funnel/client-contact-card";
 import { NotesCard } from "@/components/funnel/notes-card";
 import { getClientContact } from "@/lib/clients/queries";
@@ -141,16 +141,9 @@ export default async function CotacaoDetailPage({
             </>
           ) : null}
           <RouteEstimateCard
-            collection={
-              linkedRequest
-                ? [linkedRequest.pickupAddress, linkedRequest.pickupPostcode].filter(Boolean).join(", ")
-                : q.collection?.address ?? ""
-            }
-            delivery={
-              linkedRequest
-                ? [linkedRequest.deliveryAddress, linkedRequest.deliveryPostcode].filter(Boolean).join(", ")
-                : q.delivery?.address ?? ""
-            }
+            {...(linkedRequest
+              ? routeAddresses(linkedRequest)
+              : { collection: q.collection?.address ?? "", delivery: q.delivery?.address ?? "" })}
           />
           <QuoteMovingCard snapshot={snapshot} />
           {linkedRequest ? (

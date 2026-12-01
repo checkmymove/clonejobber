@@ -1,7 +1,7 @@
 import "server-only";
 import { geocodePostcodes, type LatLng } from "@/lib/geo/geocode";
 import { extractPostcode } from "@/lib/geo/postcode";
-import { estimateFromStraightLine, type RouteEstimate } from "@/lib/geo/route-math";
+import { estimateFromStraightLine, routeStops, sumLegs, type RouteEstimate } from "@/lib/geo/route-math";
 
 export type { RouteEstimate };
 
@@ -51,12 +51,28 @@ export async function estimateRoute(collection: string, delivery: string): Promi
   return estimate;
 }
 
+/**
+ * The whole route when there is more than one collection or delivery: every collection
+ * in order, then every delivery, leg by leg, added up. Null when any leg can't be placed.
+ */
+export async function estimateFullRoute(
+  collection: string | string[],
+  delivery: string | string[],
+): Promise<RouteEstimate | null> {
+  const stops = routeStops(collection, delivery);
+  if (stops.length < 2) return null;
+  if (stops.length === 2) return estimateRoute(stops[0], stops[1]);
+  const legs = await Promise.all(stops.slice(1).map((to, i) => estimateRoute(stops[i], to)));
+  if (legs.some((l) => !l)) return null;
+  return sumLegs(legs as RouteEstimate[]);
+}
+
 /** Several routes at once (dashboard rows), keyed by the caller's id. */
 export async function estimateRoutes(
-  pairs: { id: string; collection: string; delivery: string }[],
+  pairs: { id: string; collection: string | string[]; delivery: string | string[] }[],
 ): Promise<Map<string, RouteEstimate>> {
   const out = new Map<string, RouteEstimate>();
-  const results = await Promise.all(pairs.map((p) => estimateRoute(p.collection, p.delivery)));
+  const results = await Promise.all(pairs.map((p) => estimateFullRoute(p.collection, p.delivery)));
   pairs.forEach((p, i) => {
     const r = results[i];
     if (r) out.set(p.id, r);

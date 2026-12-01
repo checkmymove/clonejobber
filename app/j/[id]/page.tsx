@@ -52,6 +52,7 @@ export default async function PublicJobPage({ params }: { params: Promise<{ id: 
           className="mt-5 shadow-none"
           collection={job.pickup_address ?? ""}
           delivery={job.delivery_address ?? ""}
+          requestId={job.linked_request_id}
         />
       }
     >

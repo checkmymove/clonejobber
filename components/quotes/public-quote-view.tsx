@@ -180,6 +180,7 @@ export function PublicQuoteView({ quote, hub }: { quote: QuoteDetail; hub: Clien
           className="mt-4"
           collection={quote.collection?.address ?? ""}
           delivery={quote.delivery?.address ?? ""}
+          requestId={quote.request_id}
         />
 
         <Card className="mt-4 p-5">

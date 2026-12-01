@@ -137,3 +137,12 @@ export function requestSnapshotFromDetail(r: {
 export function hasRemovalService(snapshot: RequestEditSnapshot): boolean {
   return snapshot.serviceIds.length > 0 || Boolean(snapshot.hours);
 }
+
+/** Every collection and every delivery address (the extra ones too), for the route estimate. */
+export function routeAddresses(s: RequestEditSnapshot): { collection: string[]; delivery: string[] } {
+  const join = (address: string, postcode: string) => [address, postcode].filter(Boolean).join(", ");
+  return {
+    collection: [join(s.pickupAddress, s.pickupPostcode), ...s.extraPickups.map((p) => join(p.address, p.postcode))],
+    delivery: [join(s.deliveryAddress, s.deliveryPostcode), ...s.extraDeliveries.map((d) => join(d.address, d.postcode))],
+  };
+}

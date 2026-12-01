@@ -25,7 +25,7 @@ import {
   RemovalServiceCard,
   RequestLocationCard,
 } from "@/components/requests/request-inline-cards";
-import { hasRemovalService } from "@/lib/requests/edit-snapshot";
+import { hasRemovalService, routeAddresses } from "@/lib/requests/edit-snapshot";
 import { loadRequestEditSnapshot } from "@/lib/requests/actions";
 import type { RequestEditSnapshot } from "@/lib/requests/edit-snapshot";
 import { formatPounds, padMoney } from "@/lib/format";
@@ -325,11 +325,7 @@ export function NewQuoteForm({
         <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
           <RequestLocationCard title="Collection Information" snapshot={requestSnap} kind="pickup" onSaved={reloadRequest} />
           <RequestLocationCard title="Delivery Information" snapshot={requestSnap} kind="delivery" onSaved={reloadRequest} />
-          <RouteEstimateLive
-            className="sm:col-span-2"
-            collection={[requestSnap.pickupAddress, requestSnap.pickupPostcode].filter(Boolean).join(", ")}
-            delivery={[requestSnap.deliveryAddress, requestSnap.deliveryPostcode].filter(Boolean).join(", ")}
-          />
+          <RouteEstimateLive className="sm:col-span-2" {...routeAddresses(requestSnap)} />
           <PackingServiceCard snapshot={requestSnap} onSaved={reloadRequest} />
           {hasRemovalService(requestSnap) ? (
             <RemovalServiceCard snapshot={requestSnap} services={requestServices} onSaved={reloadRequest} />

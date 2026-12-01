@@ -157,3 +157,26 @@ export async function getRequestDetail(
     timeline: logRows,
   };
 }
+
+/** The extra collection and delivery addresses of each request (stops after the first), for route estimates. */
+export async function getExtraRouteStops(
+  requestIds: string[],
+): Promise<Map<string, { pickups: string[]; deliveries: string[] }>> {
+  const out = new Map<string, { pickups: string[]; deliveries: string[] }>();
+  const ids = [...new Set(requestIds.filter(Boolean))];
+  if (!ids.length) return out;
+  const rows = await sql<{ request_id: string; kind: string; place: string }[]>`
+    select request_id, kind,
+           concat_ws(', ', nullif(trim(address), ''), nullif(trim(postcode), '')) as place
+    from request_locations
+    where request_id = any(${ids}::uuid[]) and position > 0
+    order by request_id, kind, position
+  `;
+  for (const r of rows) {
+    if (!r.place) continue;
+    const entry = out.get(r.request_id) ?? { pickups: [], deliveries: [] };
+    (r.kind === "pickup" ? entry.pickups : entry.deliveries).push(r.place);
+    out.set(r.request_id, entry);
+  }
+  return out;
+}

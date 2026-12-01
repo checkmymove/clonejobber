@@ -4,7 +4,7 @@ import { Card } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { formatDuration, type RouteEstimate } from "@/lib/geo/route-math";
 
-/** The Route estimate box: miles and drive time between collection and delivery. */
+/** The Route estimate box: miles and drive time from the collection(s) to the delivery(ies). */
 export function RouteEstimateView({
   route,
   loading = false,
@@ -31,6 +31,11 @@ export function RouteEstimateView({
             <p className="text-sm text-ink-soft">
               Est. drive time <span className="ml-1 text-base font-bold text-ink">{formatDuration(route.minutes)}</span>
             </p>
+            {route.stops && route.stops > 2 ? (
+              <p className="text-sm text-ink-soft">
+                Total for <span className="font-bold text-ink">{route.stops} addresses</span>
+              </p>
+            ) : null}
             <p className="text-xs text-ink-mute">
               {route.source === "road" ? "By road, with London traffic" : "Approximate, from the postcodes"}
             </p>

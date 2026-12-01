@@ -7,6 +7,7 @@ import { estimateRoutes } from "@/lib/geo/route";
 import type { RouteEstimate } from "@/lib/geo/route-math";
 import { isIsoDate, weekDays } from "@/lib/schedule/dates";
 import { getScheduleBundle } from "@/lib/schedule/queries";
+import { getExtraRouteStops } from "@/lib/requests/queries";
 import { KIND_META, type ScheduleKind } from "@/lib/schedule/types";
 import { appointmentStatusOn, entryPrice, entrySeconds, visitShare, type AppointmentStatus } from "./time";
 import { normaliseHours, type PermissionPreset, type TeamRole, type WorkingHours } from "./member";
@@ -209,13 +210,34 @@ export async function getTodaysAppointments(companySlug: string, requestedDay?: 
   ]);
 
   const jobValue = new Map(jobs.map((j) => [j.id, visitShare(j.total, j.visits)]));
+
+  // Extra collections and deliveries of the job's (or assessment's) request: the route covers them all.
+  const jobRequests = jobIds.length
+    ? await sql<{ id: string; request_id: string }[]>`
+        select j.id, coalesce(j.request_id, q.request_id) as request_id
+        from jobs j left join quotes q on q.id = j.quote_id
+        where j.id = any(${jobIds}::uuid[]) and coalesce(j.request_id, q.request_id) is not null
+      `
+    : [];
+  const requestOfJob = new Map(jobRequests.map((r) => [r.id, r.request_id]));
+  const requestOf = (i: (typeof items)[number]) =>
+    (i.jobId ? requestOfJob.get(i.jobId) : undefined) ??
+    /\/solicitacoes\/([0-9a-f-]{36})\//.exec(i.editHref ?? "")?.[1];
+  const extraStops = await getExtraRouteStops(items.map(requestOf).filter((id): id is string => Boolean(id)));
   const postcodes = new Map(items.map((i) => [i.id, extractPostcode(i.address)]));
   const [places, routes] = await Promise.all([
     geocodePostcodes([...postcodes.values()].filter((p): p is string => Boolean(p))),
     estimateRoutes(
       items
         .filter((i) => i.address && i.deliveryAddress)
-        .map((i) => ({ id: i.id, collection: i.address, delivery: i.deliveryAddress })),
+        .map((i) => {
+          const extra = extraStops.get(requestOf(i) ?? "");
+          return {
+            id: i.id,
+            collection: [i.address, ...(extra?.pickups ?? [])],
+            delivery: [i.deliveryAddress, ...(extra?.deliveries ?? [])],
+          };
+        }),
     ),
   ]);
 

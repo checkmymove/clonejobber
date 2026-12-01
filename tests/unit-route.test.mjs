@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { driveMinutes, estimateFromStraightLine, formatDuration, straightMiles } from "../.testbuild/geo/route-math.js";
+import { driveMinutes, estimateFromStraightLine, formatDuration, routeStops, straightMiles, sumLegs } from "../.testbuild/geo/route-math.js";
 
 test("straight-line miles between two London points", () => {
   // Buckingham Palace → Canary Wharf is about 5 miles as the crow flies.
@@ -25,4 +25,22 @@ test("durations read as minutes or hours", () => {
   assert.equal(formatDuration(40), "40 min");
   assert.equal(formatDuration(60), "1 h");
   assert.equal(formatDuration(85), "1 h 25 min");
+});
+
+test("route stops: every collection, then every delivery, blanks dropped", () => {
+  assert.deepEqual(routeStops(["A, GU14 6RR", " "], ["B, GU21 5HU", "C, HP2 4EX"]), [
+    "A, GU14 6RR",
+    "B, GU21 5HU",
+    "C, HP2 4EX",
+  ]);
+  assert.deepEqual(routeStops("A", "B"), ["A", "B"]);
+});
+
+test("several legs add up into one estimate", () => {
+  const total = sumLegs([
+    { miles: 15.1, minutes: 34, source: "road" },
+    { miles: 30.25, minutes: 60, source: "road" },
+  ]);
+  assert.deepEqual(total, { miles: 45.4, minutes: 94, source: "road", stops: 3 });
+  assert.equal(sumLegs([{ miles: 1, minutes: 5, source: "road" }, { miles: 1, minutes: 5, source: "estimate" }]).source, "estimate");
 });

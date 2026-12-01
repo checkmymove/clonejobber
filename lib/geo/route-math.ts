@@ -5,7 +5,25 @@ export type RouteEstimate = {
   minutes: number;
   /** "road": from a road router; "estimate": straight line with a road factor. */
   source: "road" | "estimate";
+  /** Addresses on the route when there is more than one collection or delivery. */
+  stops?: number;
 };
+
+/** Collections in order, then deliveries in order: the van's route, as addresses. */
+export function routeStops(collection: string | string[], delivery: string | string[]): string[] {
+  const list = (v: string | string[]) => (Array.isArray(v) ? v : [v]).map((a) => a.trim()).filter(Boolean);
+  return [...list(collection), ...list(delivery)];
+}
+
+/** One estimate for several legs: miles and minutes added up. */
+export function sumLegs(legs: RouteEstimate[]): RouteEstimate {
+  return {
+    miles: Math.round(legs.reduce((sum, l) => sum + l.miles, 0) * 10) / 10,
+    minutes: legs.reduce((sum, l) => sum + l.minutes, 0),
+    source: legs.every((l) => l.source === "road") ? "road" : "estimate",
+    stops: legs.length + 1,
+  };
+}
 
 const EARTH_MILES = 3958.8;
 // Roads are longer than the straight line between two postcodes.
