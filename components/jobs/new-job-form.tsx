@@ -103,7 +103,10 @@ export function NewJobForm({
   today,
   team = [],
   catalog = [],
+  quoteCards,
 }: {
+  /** Converting a quote: its Collection, Delivery, Packing and Inventory boxes, shown in the visit. */
+  quoteCards?: React.ReactNode;
   /** Products & Services, listed when the Name box of a line is clicked. */
   catalog?: CatalogItem[];
   clients: { id: string; first_name: string; last_name: string; email: string }[];
@@ -386,13 +389,17 @@ export function NewJobForm({
                       value={visit.assignee}
                       onChange={(assignee) => patchVisit(visit.id, { assignee })}
                     />
-                    <textarea
-                      aria-label="Access instructions"
-                      placeholder="Access instructions"
-                      value={visit.instructions}
-                      onChange={(event) => patchVisit(visit.id, { instructions: event.target.value })}
-                      className={`min-h-[72px] w-full resize-y rounded-lg border ${line} px-3 py-2 text-[15px] ${ink} outline-none ${ph}`}
-                    />
+                    {quoteCards ? (
+                      <div className="pt-1">{quoteCards}</div>
+                    ) : (
+                      <textarea
+                        aria-label="Access instructions"
+                        placeholder="Access instructions"
+                        value={visit.instructions}
+                        onChange={(event) => patchVisit(visit.id, { instructions: event.target.value })}
+                        className={`min-h-[72px] w-full resize-y rounded-lg border ${line} px-3 py-2 text-[15px] ${ink} outline-none ${ph}`}
+                      />
+                    )}
                   </div>
                 </div>
               </div>

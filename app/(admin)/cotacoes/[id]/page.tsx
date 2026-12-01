@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { formatDateLondon, penceToInput, toDateInput } from "@/lib/format";
+import { formatDateLondon, penceToInput } from "@/lib/format";
 import { getQuoteDetail } from "@/lib/quotes/queries";
 import { getLatestRequestId, getRequestDetail } from "@/lib/requests/queries";
 import { requestSnapshotFromDetail } from "@/lib/requests/edit-snapshot";
-import { quoteLinesFromPence } from "@/lib/quotes/edit-snapshot";
+import { quoteSnapshotFromDetail } from "@/lib/quotes/edit-snapshot";
 import { QuoteRequestSidebar } from "@/components/quotes/quote-request-sidebar";
 import {
   ConvertToJobButton,
@@ -77,28 +77,7 @@ export default async function CotacaoDetailPage({
   const request = requestId ? await getRequestDetail(requestId) : null;
   const linkedRequest =
     q.request_id && request?.id === q.request_id ? requestSnapshotFromDetail(request) : null;
-  const snapshot = {
-    id: q.id,
-    clientId: q.client_id,
-    requestId: q.request_id ?? undefined,
-    title: q.title,
-    message: q.message,
-    notes: q.notes,
-    validUntil: toDateInput(q.valid_until),
-    moveTime: q.move_time ?? "",
-    inventory: q.inventory ?? "",
-    discount: penceToInput(q.discount),
-    tax: penceToInput(q.tax),
-    deposit: penceToInput(q.deposit),
-    recipient: q.client_email,
-    source: q.request_number ?? "Direct",
-    subtotal: q.subtotal,
-    total: q.total,
-    depositPence: q.deposit,
-    discountPence: q.discount,
-    taxPence: q.tax,
-    lines: quoteLinesFromPence(q.lines),
-  };
+  const snapshot = quoteSnapshotFromDetail(q);
 
   const moveDate = snapshot.validUntil;
   const subtitle = [

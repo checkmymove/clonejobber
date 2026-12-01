@@ -3,7 +3,7 @@ import { addMinutesToClock } from "@/lib/schedule/dates";
 import { sql } from "@/lib/db";
 import { penceToInput, toDateInput, todayLondonInput } from "@/lib/format";
 import type { ParsedLine } from "@/lib/funnel/money";
-import { getQuoteDetail, type QuoteDetail } from "@/lib/quotes/queries";
+import { getQuoteDetail } from "@/lib/quotes/queries";
 import {
   deriveJobStatus,
   nextVisitDate,
@@ -308,25 +308,6 @@ function parseMoveTimeToInput(raw: string): string {
   return `${String(hour).padStart(2, "0")}:${minutes}`;
 }
 
-function visitInstructionsFromQuote(q: QuoteDetail): string {
-  const blocks: string[] = [];
-  if (q.collection) {
-    blocks.push(
-      `Collection: ${q.collection.address}\nFloor: ${q.collection.floor} · Lift: ${q.collection.lift} · Parking: ${q.collection.parking} · Bedrooms: ${q.collection.bedrooms}`,
-    );
-  }
-  if (q.delivery) {
-    blocks.push(
-      `Delivery: ${q.delivery.address}\nFloor: ${q.delivery.floor} · Lift: ${q.delivery.lift} · Parking: ${q.delivery.parking} · Bedrooms: ${q.delivery.bedrooms}`,
-    );
-  }
-  if (q.packing) {
-    blocks.push(`Packing services: ${q.packing.service}\nPacking materials: ${q.packing.materials}`);
-  }
-  if (q.inventory.trim()) blocks.push(q.inventory.trim());
-  return blocks.join("\n\n");
-}
-
 export async function getJobPrefillFromQuote(quoteId: string): Promise<JobPrefill | null> {
   const q = await getQuoteDetail(quoteId);
   if (!q) return null;
@@ -352,7 +333,8 @@ export async function getJobPrefillFromQuote(quoteId: string): Promise<JobPrefil
         end: start ? addMinutesToClock(start, 180) : "",
         anytime: false,
         assignee: "",
-        instructions: visitInstructionsFromQuote(q),
+        // Collection, delivery, packing and inventory show as the quote's boxes, not as text here.
+        instructions: "",
       },
     ],
     lines: q.lines.map((line) => ({
