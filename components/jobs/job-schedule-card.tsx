@@ -58,7 +58,13 @@ export type VisitValues = { date: string; start: string; end: string; memberIds:
 type PersistVisit = (visit: ScheduleVisit | null, values: VisitValues, newTitle?: string) => Promise<SaveResult>;
 
 /** Date and start time from the request (packing inherits them), plus its estimated duration. */
-export type ScheduleDefaults = { date: string; start: string; durationMinutes?: number };
+export type ScheduleDefaults = {
+  date: string;
+  start: string;
+  durationMinutes?: number;
+  /** Removal service date when one was picked beforehand (new job from a calendar day). */
+  removalDate?: string;
+};
 
 const MONTH = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
 
@@ -433,7 +439,11 @@ export function JobScheduleCard({
   const common = { persist, afterSave, draft, jobLabel, team, today };
   // Removal service: no date or time filled in for you; the end still follows the start
   // by the request's estimated hours.
-  const removalDefaults: ScheduleDefaults = { date: "", start: "", durationMinutes: defaults.durationMinutes };
+  const removalDefaults: ScheduleDefaults = {
+    date: defaults.removalDate ?? "",
+    start: "",
+    durationMinutes: defaults.durationMinutes,
+  };
   const title = (
     <div className="flex min-w-0 items-center gap-3">
       <CardIcon icon={CalendarDays} tone="blue" boxed />

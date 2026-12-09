@@ -34,7 +34,8 @@ export default async function NovoServicoPage({
     listTeam(COMPANY_SLUG),
     getCompanyId().then(listCatalog),
   ]);
-  const visitDay = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") ? sp.date! : todayLondonInput();
+  const pickedDay = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") ? sp.date! : "";
+  const visitDay = todayLondonInput();
 
   if (sp.quoteId) {
     if (!isUuid(sp.quoteId)) notFound();
@@ -101,7 +102,6 @@ export default async function NovoServicoPage({
             initialClientId={prefill.clientId}
             initialTitle={prefill.title}
             initialNotes={prefill.notes}
-            initialVisits={prefill.visits}
             initialLines={prefill.lines}
             initialDiscount={prefill.discount}
             initialTax={prefill.tax}
@@ -119,8 +119,10 @@ export default async function NovoServicoPage({
       <div>
         <NewJobForm
           clients={clients}
-          team={team}
+          team={team.filter((m) => m.active).map((m) => ({ id: m.id, name: m.name }))}
           catalog={catalog}
+          // No request behind it: one Schedule, left empty (the day picked on the calendar, if any).
+          schedule={{ packing: false, defaults: { date: "", start: "", removalDate: pickedDay }, jobLabel: "Job" }}
           today={visitDay}
           initialClientId={sp.clientId && isUuid(sp.clientId) ? sp.clientId : undefined}
         />

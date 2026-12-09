@@ -1,7 +1,5 @@
 "use client";
 
-import { openPicker } from "@/components/date-field";
-import { TimeField } from "@/components/time-field";
 import { useMemo, useRef, useState } from "react";
 import {
   JobScheduleCard,
@@ -20,12 +18,9 @@ import { ServiceNameField } from "@/components/funnel/service-name-field";
 import { AutoGrowTextarea } from "@/components/auto-grow-textarea";
 import type { CatalogItem } from "@/components/quotes/quote-inline-cards";
 import { formatPounds, padMoney } from "@/lib/format";
-import { addMinutesToClock } from "@/lib/schedule/dates";
 import { isPackingVisit } from "@/lib/jobs/visit-kinds";
 import {
   Banknote,
-  Calendar,
-  Check,
   ChevronDown,
   FileText,
   Flag,
@@ -38,45 +33,8 @@ const line = "border-[#d5dde1]";
 const green = "#388623";
 const ph = "placeholder:text-[#667880]";
 const field = `h-11 w-full rounded-lg border ${line} bg-white px-3 text-[15px] ${ink} outline-none ${ph} focus:border-[#388623] focus:ring-2 focus:ring-[#388623]/20 disabled:bg-[#f7f8f8] disabled:text-[#8aa0a8]`;
-const picker =
-  "relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-2 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-8 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0";
-
-type Visit = {
-  id: string;
-  title: string;
-  date: string;
-  later: boolean;
-  start: string;
-  end: string;
-  anytime: boolean;
-  assignee: string;
-  instructions: string;
-};
 
 type Line = { id: string; name: string; qty: string; price: string; description: string };
-
-const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
-function monthDay(iso: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!match) return { month: "—", day: "—" };
-  const month = MONTHS[Number(match[2]) - 1];
-  if (!month) return { month: "—", day: "—" };
-  return { month, day: String(Number(match[3])) };
-}
 
 function SectionCard({
   title,
@@ -103,7 +61,6 @@ export function NewJobForm({
   initialJobNumber,
   initialNotes,
   initialRemindInvoice,
-  initialVisits,
   initialLines,
   initialDiscount,
   initialTax,
@@ -115,10 +72,10 @@ export function NewJobForm({
   schedule,
 }: {
   /**
-   * Converting a quote: the job page's Schedule box (Packing / Removal service, date, times
-   * and team), filled in here and saved with the job.
+   * The job page's Schedule box (Packing / Removal service, date, times and team), filled in
+   * here and saved with the job (new job, convert quote to job, edit job).
    */
-  schedule?: {
+  schedule: {
     packing: boolean;
     defaults: ScheduleDefaults;
     jobLabel: string;
@@ -138,7 +95,6 @@ export function NewJobForm({
   initialJobNumber?: string;
   initialNotes?: string;
   initialRemindInvoice?: boolean;
-  initialVisits?: Visit[];
   initialLines?: { name: string; qty: string; price: string; description?: string }[];
   initialDiscount?: string;
   initialTax?: string;
@@ -154,23 +110,6 @@ export function NewJobForm({
   const [pending, setPending] = useState(false);
   const [jobNumber, setJobNumber] = useState(initialJobNumber ?? "682");
   const [salesperson, setSalesperson] = useState("");
-  const [visits, setVisits] = useState<Visit[]>(
-    initialVisits?.length
-      ? initialVisits
-      : [
-          {
-            id: "visit-1",
-            title: "",
-            date: today,
-            later: false,
-            start: "",
-            end: "",
-            anytime: false,
-            assignee: "",
-            instructions: "",
-          },
-        ],
-  );
   // Billing and Notes boxes are gone from this form; their values are kept as they were.
   const remindInvoice = initialRemindInvoice ?? true;
   const notes = initialNotes ?? "";
@@ -188,9 +127,9 @@ export function NewJobForm({
       : [{ id: "line-1", name: "", qty: "1", price: "", description: "" }],
   );
 
-  // Convert-to-job Schedule box: visits saved in its editors, created with the job.
-  const [draftVisits, setDraftVisits] = useState<ScheduleVisit[]>(schedule?.visits ?? []);
-  const draftRef = useRef<ScheduleVisit[]>(schedule?.visits ?? []);
+  // Schedule box: visits saved in its editors, created with the job.
+  const [draftVisits, setDraftVisits] = useState<ScheduleVisit[]>(schedule.visits ?? []);
+  const draftRef = useRef<ScheduleVisit[]>(schedule.visits ?? []);
   const saveDraftVisit = (visitId: string | null, values: VisitValues, newTitle?: string) => {
     const teamNames = new Map(team.map((m) => [m.id, m.name]));
     const patch = {
@@ -219,9 +158,6 @@ export function NewJobForm({
     setDraftVisits(next);
   };
 
-  const patchVisit = (id: string, patch: Partial<Visit>) =>
-    setVisits((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
-
   const subtotal = useMemo(
     () =>
       lines.reduce((sum, line) => {
@@ -239,14 +175,12 @@ export function NewJobForm({
   async function submit(followUp?: "invoice" | "send") {
     setError("");
     setPending(true);
-    if (schedule) {
-      // Editors still open in Schedule are saved first; sending the confirmation needs the dates.
-      const flushed = await savePendingSchedule({ allowEmpty: followUp !== "send" });
-      if (!flushed.ok) {
-        setPending(false);
-        setError(flushed.message ?? "Check the Schedule.");
-        return;
-      }
+    // Editors still open in Schedule are saved first; sending the confirmation needs the dates.
+    const flushed = await savePendingSchedule({ allowEmpty: followUp !== "send" });
+    if (!flushed.ok) {
+      setPending(false);
+      setError(flushed.message ?? "Check the Schedule.");
+      return;
     }
     // The job's own date follows its first visit: the removal when it has a date, else packing.
     const rank = (v: ScheduleVisit) => (!v.date ? 2 : isPackingVisit(v.title) ? 1 : 0);
@@ -272,18 +206,7 @@ export function NewJobForm({
       remindInvoice,
       discount,
       tax,
-      visits: schedule ? scheduleVisits : visits.map((v) => ({
-        id: v.id,
-        title: v.title,
-        date: v.date,
-        // "Schedule later" and "Anytime" boxes were removed: a visit without a start time is Anytime.
-        later: false,
-        start: v.start,
-        end: v.end,
-        anytime: !v.start.trim(),
-        assignee: v.assignee,
-        instructions: v.instructions,
-      })),
+      visits: scheduleVisits,
       lines: lines.map((l) => ({
         name: l.name,
         description: l.description,
@@ -384,121 +307,17 @@ export function NewJobForm({
         </div>
       </div>
 
-      {schedule ? (
-        <>
-          <JobScheduleCard
-            onDraftSave={saveDraftVisit}
-            jobLabel={schedule.jobLabel}
-            visits={draftVisits}
-            team={team}
-            defaults={schedule.defaults}
-            today={today}
-            packing={schedule.packing}
-            className="rounded-lg"
-          />
-          {quoteCards}
-        </>
-      ) : (
-      <SectionCard title="Schedule">
-        <div className="space-y-4">
-          {visits.map((visit) => {
-            const when = monthDay(visit.date);
-            return (
-              <div key={visit.id} className={`rounded-lg border ${line} p-4`}>
-                <div className="flex gap-4">
-                  <div className="w-16 shrink-0 pt-1 text-center">
-                    <p className="text-xs text-[#8aa0a8]">{when.month}</p>
-                    <p className={`text-2xl font-bold leading-none ${ink}`}>{when.day}</p>
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-3">
-                    <div className="flex items-start gap-2">
-                      <label className="relative block min-w-0 flex-1">
-                        <select
-                          aria-label="Visit title"
-                          value={visit.title}
-                          onChange={(event) => patchVisit(visit.id, { title: event.target.value })}
-                          className={`${field} appearance-none pr-9 ${visit.title ? "" : "text-[#667880]"}`}
-                        >
-                          <option value="">Title</option>
-                        </select>
-                        <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
-                      </label>
-                      <button type="button" aria-label="More options" className="grid h-11 w-9 place-items-center text-[#5d6f78]">
-                        <MoreHorizontal size={18} />
-                      </button>
-                    </div>
-                    <p className="text-[13px] text-[#7b8e96]">
-                      Leave blank to use the default title.{" "}
-                      <button type="button" className="font-semibold underline" style={{ color: green }}>
-                        Settings
-                      </button>
-                    </p>
-                    <label className="block">
-                      <span className="mb-1 block text-[13px] text-[#5d6f78]">Date</span>
-                      <span className="relative block">
-                        <input
-                          aria-label="Visit date"
-                          type="date"
-                          onClick={openPicker}
-                          value={visit.date}
-                          suppressHydrationWarning
-                          onChange={(event) => patchVisit(visit.id, { date: event.target.value })}
-                          className={`${field} ${picker} pr-10`}
-                        />
-                        <Calendar size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#5d6f78]" />
-                      </span>
-                    </label>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <label className="relative block">
-                        <span className="mb-1 block text-[13px] text-[#5d6f78]">Start time</span>
-                        <TimeField
-                          ariaLabel="Start time"
-                          value={visit.start}
-                          onChange={(value) =>
-                            // Moves are booked in 3-hour slots: the end follows the start.
-                            patchVisit(visit.id, {
-                              start: value,
-                              end: /^\d{2}:\d{2}$/.test(value) ? addMinutesToClock(value, 180) : visit.end,
-                            })
-                          }
-                          className={field}
-                        />
-                      </label>
-                      <label className="relative block">
-                        <span className="mb-1 block text-[13px] text-[#5d6f78]">End time</span>
-                        <TimeField
-                          ariaLabel="End time"
-                          value={visit.end}
-                          onChange={(value) => patchVisit(visit.id, { end: value })}
-                          className={field}
-                        />
-                      </label>
-                    </div>
-                    <AssignPicker
-                      team={team}
-                      value={visit.assignee}
-                      onChange={(assignee) => patchVisit(visit.id, { assignee })}
-                    />
-                    {quoteCards ? (
-                      <div className="pt-1">{quoteCards}</div>
-                    ) : (
-                      <textarea
-                        aria-label="Access instructions"
-                        placeholder="Access instructions"
-                        value={visit.instructions}
-                        onChange={(event) => patchVisit(visit.id, { instructions: event.target.value })}
-                        className={`min-h-[72px] w-full resize-y rounded-lg border ${line} px-3 py-2 text-[15px] ${ink} outline-none ${ph}`}
-                      />
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-      </SectionCard>
-      )}
+      <JobScheduleCard
+        onDraftSave={saveDraftVisit}
+        jobLabel={schedule.jobLabel}
+        visits={draftVisits}
+        team={team}
+        defaults={schedule.defaults}
+        today={today}
+        packing={schedule.packing}
+        className="rounded-lg"
+      />
+      {quoteCards}
 
       <SectionCard title="Product / Service">
         <div className="space-y-3">
@@ -615,7 +434,7 @@ export function NewJobForm({
         saveLabel={jobId ? "Update job" : "Save job"}
         menuItems={[
           {
-            label: schedule ? "Send Job Confirmation" : "Send email & text",
+            label: "Send Job Confirmation",
             icon: <Mail size={18} />,
             onClick: () => void submit("send"),
           },
@@ -652,56 +471,5 @@ export function NewJobForm({
       />
     ) : null}
     </>
-  );
-}
-
-/** Assign: the people from Team, several per visit. Stored as "Name, Name" and synced to Team on save. */
-function AssignPicker({
-  team,
-  value,
-  onChange,
-}: {
-  team: { id: string; name: string }[];
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const chosen = value.split(",").map((n) => n.trim()).filter(Boolean);
-  const toggle = (name: string) =>
-    onChange((chosen.includes(name) ? chosen.filter((n) => n !== name) : [...chosen, name]).join(", "));
-  if (team.length === 0) {
-    return (
-      <p className="text-[13px] text-[#7b8e96]">
-        Assign: add people in{" "}
-        <a href="/equipa" className="font-semibold underline" style={{ color: green }}>
-          Team
-        </a>{" "}
-        to assign them here.
-      </p>
-    );
-  }
-  return (
-    <div>
-      <p className="mb-1.5 text-[13px] text-[#5d6f78]">Assign</p>
-      <div className="flex flex-wrap gap-2">
-        {team.map((m) => {
-          const on = chosen.includes(m.name);
-          return (
-            <button
-              key={m.id}
-              type="button"
-              aria-pressed={on}
-              onClick={() => toggle(m.name)}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold ${
-                on ? "text-white" : `${line} bg-white ${ink}`
-              }`}
-              style={on ? { background: green, borderColor: green } : undefined}
-            >
-              {on ? <Check size={14} /> : null}
-              {m.name}
-            </button>
-          );
-        })}
-      </div>
-    </div>
   );
 }

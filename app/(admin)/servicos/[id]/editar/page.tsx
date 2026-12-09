@@ -24,8 +24,7 @@ export default async function EditServicoPage({
   const [clients, team, fromQuote, catalog, visitMembers, request] = await Promise.all([
     listClientsForSelect(COMPANY_SLUG),
     listTeam(COMPANY_SLUG),
-    // A job created from a quote starts without a visit: the visit then takes the
-    // moving date and time already set on the request / quote.
+    // The quote's required deposit, shown under the total.
     j.quote_id ? getJobPrefillFromQuote(j.quote_id) : null,
     getCompanyId().then(listCatalog),
     getVisitMembers(j.visits.map((v) => v.id)),
@@ -73,21 +72,6 @@ export default async function EditServicoPage({
           initialJobNumber={j.number}
           initialNotes={j.notes}
           initialRemindInvoice={j.remind_invoice}
-          initialVisits={
-            j.visits.length
-              ? j.visits.map((v) => ({
-                  id: v.id,
-                  title: v.title,
-                  date: toDateInput(v.visit_date) || todayLondonInput(),
-                  later: v.later,
-                  start: v.start_time,
-                  end: v.end_time,
-                  anytime: v.anytime,
-                  assignee: v.assignee,
-                  instructions: v.instructions,
-                }))
-              : fromQuote?.visits
-          }
           initialLines={j.lines.map((l) => ({
             name: l.name,
             description: l.description,
