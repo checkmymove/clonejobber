@@ -15,7 +15,7 @@ import {
 import { archiveStaleQuotes, QUOTE_REPLY_DAYS } from "@/lib/quotes/auto-archive";
 import { COMPANY_SLUG } from "@/lib/company";
 import { Card, EmptyState } from "@/components/ui";
-import { ConvertedToggle, FilterBar, KpiCard, OverviewCard, listHref } from "@/components/funnel/list-kit";
+import { FilterBar, KpiCard, OverviewCard, listHref } from "@/components/funnel/list-kit";
 
 export const dynamic = "force-dynamic";
 
@@ -46,15 +46,11 @@ export default async function CotacoesPage({ searchParams }: { searchParams: Pro
   ]);
   const every = all ?? everything;
   const listed = everything.filter((quote) => !quote.archived_at);
-  // A quote that became a job moved on to Jobs and leaves the list; ?view=all shows it again.
   const waiting = listed.filter((quote) => !quote.converted_at);
   const wanted = normalizeQuoteFilter(params.status);
   const status = QUOTE_FILTERS.some((f) => f.key === wanted) ? wanted : undefined;
-  const visible = status
-    ? everything.filter((quote) => quoteMatchesFilter(quote, status))
-    : params.view === "all"
-      ? listed
-      : waiting;
+  // Status "All" lists every quote, converted and archived included.
+  const visible = status ? everything.filter((quote) => quoteMatchesFilter(quote, status)) : everything;
   const stats = quoteWindowStats(every);
   const tally = quoteFilterTally(every);
   const count = (key: string) => tally[key]?.n ?? 0;
@@ -117,15 +113,10 @@ export default async function CotacoesPage({ searchParams }: { searchParams: Pro
             ? "Archived quotes"
             : status || q.trim()
               ? "Filtered quotes"
-              : params.view === "all"
-                ? "All quotes"
-                : "Quotes"}{" "}
+              : "All quotes"}{" "}
           <span className="font-medium text-ink-mute">({visible.length} results)</span>
         </h2>
         <div className="flex flex-wrap items-center gap-3">
-          {status ? null : (
-            <ConvertedToggle base={base} params={params} hidden={listed.length - waiting.length} />
-          )}
           {status ? (
             <Link href={listHref(base, { q: params.q }, {})} className="text-sm font-semibold text-accent hover:underline">
               Back to quotes
@@ -172,9 +163,7 @@ export default async function CotacoesPage({ searchParams }: { searchParams: Pro
               ? `No ${statusLabel?.toLowerCase()} quotes.`
               : q.trim()
               ? "No quotes match that search."
-              : listed.length > 0
-                ? "All quotes were converted to jobs."
-                : "No quotes yet. Create one from a request, or add one directly."}
+              : "No quotes yet. Create one from a request, or add one directly."}
           </EmptyState>
         ) : (
           <div className="-mx-4 overflow-x-auto max-md:px-4">

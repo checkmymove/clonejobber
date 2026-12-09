@@ -12,7 +12,6 @@ import {
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { CopyButton } from "@/components/copy-button";
 import {
-  ConvertedToggle,
   FilterBar,
   KpiCard,
   OverviewCard,
@@ -48,10 +47,11 @@ export default async function SolicitacoesPage({ searchParams }: { searchParams:
   const count = (key: string) => every.filter(match(key)).length;
   const kpis = requestKpis(every);
 
-  // Only requests still waiting to become a quote; converted and archived ones leave the list.
+  // Requests still waiting to become a quote (header count only).
   const waiting = listed.filter((r) => !r.has_quote && r.status !== "quoted" && r.status !== "archived");
   const status = FILTERS.some((f) => f.key === params.status) ? params.status : undefined;
-  const rows = status ? listed.filter(match(status)) : params.view === "all" ? listed : waiting;
+  // Status "All" lists every request, converted and archived included.
+  const rows = status ? listed.filter(match(status)) : listed;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
   const publicUrl = `${appUrl}/r/${COMPANY_SLUG}`;
   const base = "/solicitacoes";
@@ -132,10 +132,9 @@ export default async function SolicitacoesPage({ searchParams }: { searchParams:
 
       <div className="mt-6 mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-bold text-ink">
-          {status || q.trim() ? "Filtered requests" : params.view === "all" ? "All requests" : "Awaiting a quote"}{" "}
+          {status || q.trim() ? "Filtered requests" : "All requests"}{" "}
           <span className="font-medium text-ink-mute">({rows.length} results)</span>
         </h2>
-        {status ? null : <ConvertedToggle base={base} params={params} hidden={listed.length - waiting.length} />}
       </div>
       <Card className="p-4">
         <FilterBar
@@ -156,7 +155,7 @@ export default async function SolicitacoesPage({ searchParams }: { searchParams:
               {status ? (
                 "No requests with this status."
               ) : every.length > 0 ? (
-                "No requests waiting for a quote."
+                "No requests match that search."
               ) : (
                 <>
                   No requests yet. Share the public form:{" "}
