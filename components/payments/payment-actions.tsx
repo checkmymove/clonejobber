@@ -5,10 +5,11 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Mail, Trash2 } from "lucide-react";
 import { ActionButton, MoreMenu } from "@/components/funnel/more-menu";
-import { Field, InlineEditCard, inlineArea, inlineField } from "@/components/inline-edit-card";
+import { Field, inlineArea, inlineField } from "@/components/inline-edit-card";
+import { CardTitle } from "@/components/funnel/document-cards";
+import { Card } from "@/components/ui";
 import { emailPaymentReceipt, removePayment, updatePayment } from "@/lib/payments/actions";
-import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payments/constants";
-import { formatDateNumericLondon } from "@/lib/format";
+import { PAYMENT_METHODS } from "@/lib/payments/constants";
 
 export function PaymentHeaderActions({ paymentId }: { paymentId: string }) {
   const router = useRouter();
@@ -39,6 +40,7 @@ export function PaymentHeaderActions({ paymentId }: { paymentId: string }) {
   );
 }
 
+/** Details box under the client box, always open for editing; Save and Cancel show once something changes. */
 export function PaymentDetailsCard({
   paymentId,
   method,
@@ -52,68 +54,101 @@ export function PaymentDetailsCard({
   reference: string;
   details: string;
 }) {
-  const [draft, setDraft] = useState({ method, paidOn, reference, details });
+  const router = useRouter();
+  const saved = { method, paidOn, reference, details };
+  const [draft, setDraft] = useState(saved);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
   useEffect(() => setDraft({ method, paidOn, reference, details }), [method, paidOn, reference, details]);
-  const rows: [string, string][] = [
-    ["Transaction date", formatDateNumericLondon(paidOn)],
-    ["Method", paymentMethodLabel(method)],
-    ["Reference number", reference || "—"],
-    ["Details", details || "—"],
-  ];
+  const dirty =
+    draft.method !== method || draft.paidOn !== paidOn || draft.reference !== reference || draft.details !== details;
+
+  async function save() {
+    setError("");
+    setPending(true);
+    const result = await updatePayment(paymentId, draft);
+    setPending(false);
+    if (!result.ok) {
+      setError(result.message || Object.values(result.errors ?? {})[0] || "Could not save.");
+      return;
+    }
+    router.refresh();
+  }
+
   return (
-    <InlineEditCard
-      title="Details"
-      onCancel={() => setDraft({ method, paidOn, reference, details })}
-      onSave={() => updatePayment(paymentId, draft)}
-      view={
-        <dl className="divide-y divide-line text-sm">
-          {rows.map(([label, value]) => (
-            <div key={label} className="grid grid-cols-[9.5rem_1fr] gap-3 py-2">
-              <dt className="text-ink-soft">{label}</dt>
-              <dd className="whitespace-pre-wrap font-semibold text-ink">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      }
-    >
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Method">
-          <select
-            className={inlineField}
-            value={draft.method}
-            onChange={(e) => setDraft({ ...draft, method: e.target.value })}
-          >
-            {PAYMENT_METHODS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Transaction date">
+    <Card className="h-fit p-5">
+      <CardTitle>Details</CardTitle>
+      <div
+        className="space-y-3"
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.target instanceof HTMLInputElement && dirty) {
+            event.preventDefault();
+            void save();
+          }
+        }}
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Method">
+            <select
+              className={inlineField}
+              value={draft.method}
+              onChange={(e) => setDraft({ ...draft, method: e.target.value })}
+            >
+              {PAYMENT_METHODS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Transaction date">
+            <input
+              type="date"
+              onClick={openPicker}
+              className={inlineField}
+              value={draft.paidOn}
+              onChange={(e) => setDraft({ ...draft, paidOn: e.target.value })}
+            />
+          </Field>
+        </div>
+        <Field label="Reference number">
           <input
-            type="date"
-            onClick={openPicker}
             className={inlineField}
-            value={draft.paidOn}
-            onChange={(e) => setDraft({ ...draft, paidOn: e.target.value })}
+            value={draft.reference}
+            onChange={(e) => setDraft({ ...draft, reference: e.target.value })}
           />
         </Field>
+        <Field label="Details">
+          <textarea
+            className={inlineArea}
+            value={draft.details}
+            onChange={(e) => setDraft({ ...draft, details: e.target.value })}
+          />
+        </Field>
+        {error ? <p className="text-sm font-semibold text-rose-700">{error}</p> : null}
+        {dirty ? (
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(saved);
+                setError("");
+              }}
+              className="h-9 rounded-xl border border-line bg-card px-3 text-sm font-bold text-ink hover:bg-cream"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={pending}
+              className="h-9 rounded-xl bg-ink px-3 text-sm font-bold text-white hover:opacity-90 disabled:opacity-60"
+            >
+              {pending ? "Saving…" : "Save"}
+            </button>
+          </div>
+        ) : null}
       </div>
-      <Field label="Reference number">
-        <input
-          className={inlineField}
-          value={draft.reference}
-          onChange={(e) => setDraft({ ...draft, reference: e.target.value })}
-        />
-      </Field>
-      <Field label="Details">
-        <textarea
-          className={inlineArea}
-          value={draft.details}
-          onChange={(e) => setDraft({ ...draft, details: e.target.value })}
-        />
-      </Field>
-    </InlineEditCard>
+    </Card>
   );
 }

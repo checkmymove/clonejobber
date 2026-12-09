@@ -46,7 +46,7 @@ export default async function PagamentoDetailPage({ params }: { params: Promise<
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4">
         <ClientBox
           clientId={p.client_id}
           name={p.client_name}
@@ -63,7 +63,7 @@ export default async function PagamentoDetailPage({ params }: { params: Promise<
           details={p.details}
         />
 
-        <Card className="h-fit p-5 xl:col-span-2">
+        <Card className="h-fit p-5">
           <CardTitle>Applied to</CardTitle>
           <div className="overflow-x-auto">
             <table className="w-full fit-table text-left text-sm">
