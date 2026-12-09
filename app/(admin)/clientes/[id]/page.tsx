@@ -378,7 +378,7 @@ export default async function ClientDetailPage({
   );
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-[#dadfe2] bg-white">
+    <div className="overflow-clip rounded-2xl border border-[#dadfe2] bg-white">
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_350px]">
         {/* ------------------------------------------------------------ main */}
         <div className="min-w-0">
@@ -448,8 +448,9 @@ export default async function ClientDetailPage({
           </header>
 
           <div className="px-5 py-8 sm:px-8">
-            {/* Tabs */}
-            <ul role="tablist" className="mb-4 flex gap-6 border-b border-[#dadfe2]">
+            {/* Tabs stick under the app header while the page scrolls, as in Jobber. */}
+            <div className="sticky top-16 z-10 -mx-5 mb-4 bg-white px-5 pt-2 sm:-mx-8 sm:px-8 lg:top-[76px]">
+            <ul role="tablist" className="flex gap-6 border-b border-[#dadfe2]">
               {(
                 [
                   ["info", "Client information"],
@@ -473,6 +474,7 @@ export default async function ClientDetailPage({
                 </li>
               ))}
             </ul>
+            </div>
 
             <section role="tabpanel" className="space-y-6 pt-4">
               {tab === "info" ? (
