@@ -3,20 +3,30 @@
 import { openPicker } from "@/components/date-field";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, Trash2 } from "lucide-react";
+import { FileDown, Mail, Trash2 } from "lucide-react";
 import { ActionButton, MoreMenu } from "@/components/funnel/more-menu";
 import { Field, inlineArea, inlineField } from "@/components/inline-edit-card";
 import { CardTitle } from "@/components/funnel/document-cards";
 import { Card } from "@/components/ui";
-import { emailPaymentReceipt, removePayment, updatePayment } from "@/lib/payments/actions";
+import { SendDialog, useSendDialog } from "@/components/funnel/send-dialog";
+import { removePayment, updatePayment } from "@/lib/payments/actions";
 import { PAYMENT_METHODS } from "@/lib/payments/constants";
 
 export function PaymentHeaderActions({ paymentId }: { paymentId: string }) {
   const router = useRouter();
+  const sender = useSendDialog();
   return (
     <div className="flex flex-wrap items-center gap-2">
       <MoreMenu
         items={[
+          {
+            kind: "link",
+            label: "Download PDF",
+            icon: <FileDown size={18} />,
+            href: `/api/payments/${paymentId}/pdf`,
+            file: true,
+          },
+          { kind: "separator" },
           {
             kind: "action",
             label: "Delete",
@@ -27,20 +37,23 @@ export function PaymentHeaderActions({ paymentId }: { paymentId: string }) {
           },
         ]}
       />
-      <ActionButton
-        label="Send Receipt"
-        icon={<Mail size={16} />}
-        run={async () => {
-          const result = await emailPaymentReceipt(paymentId);
-          if (result.ok) router.refresh();
-          return result;
-        }}
-      />
+      {/* Same dialog as the funnel: email with live preview and receipt.pdf attached, plus a text. */}
+      <ActionButton label="Send Receipt" icon={<Mail size={16} />} run={() => sender.open("payment", paymentId)} />
+      {sender.draft ? (
+        <SendDialog
+          draft={sender.draft}
+          onClose={sender.close}
+          onDone={() => {
+            sender.close();
+            router.refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
-/** Details box under the client box, always open for editing; Save and Cancel show once something changes. */
+/** Details box under the client box, always open for editing; Cancel and Save sit at its bottom right. */
 export function PaymentDetailsCard({
   paymentId,
   method,
@@ -126,28 +139,27 @@ export function PaymentDetailsCard({
           />
         </Field>
         {error ? <p className="text-sm font-semibold text-rose-700">{error}</p> : null}
-        {dirty ? (
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                setDraft(saved);
-                setError("");
-              }}
-              className="h-9 rounded-xl border border-line bg-card px-3 text-sm font-bold text-ink hover:bg-cream"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => void save()}
-              disabled={pending}
-              className="h-9 rounded-xl bg-ink px-3 text-sm font-bold text-white hover:opacity-90 disabled:opacity-60"
-            >
-              {pending ? "Saving…" : "Save"}
-            </button>
-          </div>
-        ) : null}
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            disabled={!dirty || pending}
+            onClick={() => {
+              setDraft(saved);
+              setError("");
+            }}
+            className="h-9 rounded-xl border border-line bg-card px-3 text-sm font-bold text-ink hover:bg-cream disabled:opacity-50 disabled:hover:bg-card"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={!dirty || pending}
+            className="h-9 rounded-xl bg-ink px-3 text-sm font-bold text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {pending ? "Saving…" : "Save"}
+          </button>
+        </div>
       </div>
     </Card>
   );

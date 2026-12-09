@@ -232,7 +232,7 @@ export function SendDialog({
       >
         <div className="flex items-start justify-between gap-4">
           <h2 id="send-dialog-title" className="text-[22px] font-bold tracking-tight text-[#042b3c]">
-            Send {kind} {draft.number} to {draft.clientName}
+            Send {kind}{draft.number ? ` ${draft.number}` : ""} to {draft.clientName}
           </h2>
           <button
             type="button"

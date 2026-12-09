@@ -11,6 +11,8 @@ import { firstVisitOfKind } from "@/lib/jobs/visit-kinds";
 import { pdfFileName } from "@/lib/pdf/document";
 import { getQuoteDetail } from "@/lib/quotes/queries";
 import { getRequestDetail } from "@/lib/requests/queries";
+import { getPaymentDetail } from "@/lib/payments/queries";
+import { paymentMethodLabel } from "@/lib/payments/constants";
 import { parseMoveClock } from "@/lib/funnel/engine";
 import { normalizePhone } from "@/lib/sms/phone";
 import { jobDetailsText, renderLetter, type TemplateKey } from "@/lib/templates/catalog";
@@ -288,6 +290,41 @@ async function invoiceDraft(company: Company, id: string): Promise<Result> {
   };
 }
 
+/** Payment receipt: the account's receipt template, the PAID card and receipt.pdf attached. */
+async function paymentDraft(company: Company, id: string): Promise<Result> {
+  const p = await getPaymentDetail(id);
+  if (!p) return { ok: false, message: "Payment not found." };
+  const kindLabel = p.kind === "deposit" ? "deposit" : "payment";
+  const letter = await letterFor(company.id, "payment_receipt", {
+    ...baseVars(company, { name: p.client_name }),
+    PAYMENT_AMOUNT: pounds(p.amount),
+    PAYMENT_OR_DEPOSIT: kindLabel,
+    QUOTE_NUMBER: p.quote_number ?? "",
+    INVOICE_NUMBER: p.allocations.map((a) => a.number).join(", "),
+  });
+  return {
+    ok: true,
+    draft: {
+      ...base(company, "payment"),
+      id,
+      number: "",
+      clientName: p.client_name,
+      viewUrl: null,
+      card: {
+        heading: p.kind === "deposit" ? "Deposit receipt" : "Payment receipt",
+        amount: pounds(p.amount),
+        amountNote: `Paid on ${formatDateNumericLondon(p.paid_on)} · ${paymentMethodLabel(p.method)}${
+          p.reference ? ` · Ref ${p.reference}` : ""
+        }`,
+      },
+      email: { to: p.client_email ?? "", subject: letter.subject, message: letter.message },
+      sms: { to: normalizePhone(p.client_phone ?? ""), message: letter.sms },
+      attachment: "receipt.pdf",
+      stamp: "paid",
+    },
+  };
+}
+
 function daysBetween(from: string, to: string): number {
   const a = Date.parse(`${from}T12:00:00Z`);
   const b = Date.parse(`${to}T12:00:00Z`);
@@ -306,5 +343,7 @@ export async function buildSendDraft(kind: SendKind, id: string): Promise<Result
       return jobDraft(company, id);
     case "invoice":
       return invoiceDraft(company, id);
+    case "payment":
+      return paymentDraft(company, id);
   }
 }

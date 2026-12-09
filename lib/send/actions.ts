@@ -17,13 +17,14 @@ import {
   type SendOutcome,
 } from "./types";
 
-const KINDS: SendKind[] = ["request", "quote", "job", "invoice"];
+const KINDS: SendKind[] = ["request", "quote", "job", "invoice", "payment"];
 
 const PATHS: Record<SendKind, string> = {
   request: "/solicitacoes",
   quote: "/cotacoes",
   job: "/servicos",
   invoice: "/faturas",
+  payment: "/pagamentos",
 };
 
 export async function prepareSend(

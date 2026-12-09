@@ -1,12 +1,13 @@
-/** One "Send email & text" for requests, quotes, jobs and invoices. Safe for client components. */
+/** One "Send email & text" for requests, quotes, jobs, invoices and payment receipts. Safe for client components. */
 
-export type SendKind = "request" | "quote" | "job" | "invoice";
+export type SendKind = "request" | "quote" | "job" | "invoice" | "payment";
 
 export const SEND_KIND_LABEL: Record<SendKind, string> = {
   request: "request",
   quote: "quote",
   job: "job",
   invoice: "invoice",
+  payment: "receipt",
 };
 
 /** The card at the top of the email, as Jobber shows it (heading, amount, View button). */

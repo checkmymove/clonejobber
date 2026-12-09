@@ -5,7 +5,7 @@ import { sendGmailMessage } from "@/lib/email/gmail";
 import { getValidAccessToken } from "@/lib/email/google";
 import { documentEmailHtml, stampImagePath } from "@/lib/email/templates";
 import { DEFAULT_LOGO_PATH, appUrl } from "@/lib/email/config";
-import { buildInvoicePdf, buildJobPdf, buildQuotePdf } from "@/lib/pdf/builders";
+import { buildInvoicePdf, buildJobPdf, buildQuotePdf, buildReceiptPdf } from "@/lib/pdf/builders";
 import { LOGO_PNG_BASE64 } from "@/lib/pdf/logo";
 import { isValidMobile, normalizePhone } from "@/lib/sms/phone";
 import { sendCompany } from "./drafts";
@@ -23,7 +23,9 @@ async function owner(kind: SendKind, id: string): Promise<Owner | null> {
         ? await sql<Owner[]>`select company_id as "companyId", client_id as "clientId", status from quotes where id = ${id}`
         : kind === "job"
           ? await sql<Owner[]>`select company_id as "companyId", client_id as "clientId", status from jobs where id = ${id}`
-          : await sql<Owner[]>`select company_id as "companyId", client_id as "clientId", status from invoices where id = ${id}`;
+          : kind === "payment"
+            ? await sql<Owner[]>`select company_id as "companyId", client_id as "clientId", status from payments where id = ${id}`
+            : await sql<Owner[]>`select company_id as "companyId", client_id as "clientId", status from invoices where id = ${id}`;
   return rows[0] ?? null;
 }
 
@@ -60,6 +62,7 @@ async function pdfFor(kind: SendKind, id: string) {
   if (kind === "quote") return buildQuotePdf(id);
   if (kind === "job") return buildJobPdf(id);
   if (kind === "invoice") return buildInvoicePdf(id);
+  if (kind === "payment") return buildReceiptPdf(id);
   return null;
 }
 
@@ -146,6 +149,9 @@ export async function deliverEmail(
   await record(draft, doc, { to, subject, html, gmailId, error: null }).catch(() => undefined);
   if (draft.kind === "quote" && doc.status === "draft") await changeQuoteStatus(sql, draft.id, "sent");
   if (draft.kind === "invoice" && doc.status === "draft") await changeInvoiceStatus(sql, draft.id, "sent");
+  if (draft.kind === "payment") {
+    await sql`update payments set receipt_sent_at = now() where id = ${draft.id}`.catch(() => undefined);
+  }
   if (draft.kind === "job") {
     await sql`
       update jobs set approval_sent_at = coalesce(approval_sent_at, now())
@@ -161,13 +167,16 @@ async function record(
   sent: { to: string; subject: string; html: string; gmailId: string | null; error: string | null },
 ) {
   const ok = !sent.error;
-  await sql`
-    insert into email_deliveries
-      (company_id, document_type, document_id, to_email, subject, gmail_message_id, status, error)
-    values
-      (${doc.companyId}, ${draft.kind}, ${draft.id}, ${sent.to}, ${sent.subject},
-       ${sent.gmailId}, ${ok ? "sent" : "failed"}, ${sent.error})
-  `;
+  // email_deliveries only takes the four funnel documents; receipts are logged on the client below.
+  if (draft.kind !== "payment") {
+    await sql`
+      insert into email_deliveries
+        (company_id, document_type, document_id, to_email, subject, gmail_message_id, status, error)
+      values
+        (${doc.companyId}, ${draft.kind}, ${draft.id}, ${sent.to}, ${sent.subject},
+         ${sent.gmailId}, ${ok ? "sent" : "failed"}, ${sent.error})
+    `;
+  }
   await logCommunication({ kind: draft.kind, id: draft.id, owner: doc, channel: "email", subject: sent.subject, body: sent.html, sent: ok });
   await activity(
     doc,
@@ -194,21 +203,24 @@ export async function deliverSms(draft: SendDraft, input: { to: string; message:
   const error = company?.sms_ready
     ? "SMS sending is saved, but the text provider is not connected yet."
     : "Text messages aren't set up yet. The text was saved to the client's history.";
-  try {
-    await sql`
-      insert into sms_deliveries
-        (company_id, quote_id, document_type, document_id, to_phone, body, status, error)
-      values
-        (${doc.companyId}, ${draft.kind === "quote" ? draft.id : null}, ${draft.kind}, ${draft.id},
-         ${to}, ${message}, 'failed', ${error})
-    `;
-  } catch {
-    // Database without migration 0021: only quotes have an SMS log there.
-    if (draft.kind === "quote") {
+  // sms_deliveries only takes the four funnel documents; receipts are logged on the client below.
+  if (draft.kind !== "payment") {
+    try {
       await sql`
-        insert into sms_deliveries (company_id, quote_id, to_phone, body, status, error)
-        values (${doc.companyId}, ${draft.id}, ${to}, ${message}, 'failed', ${error})
+        insert into sms_deliveries
+          (company_id, quote_id, document_type, document_id, to_phone, body, status, error)
+        values
+          (${doc.companyId}, ${draft.kind === "quote" ? draft.id : null}, ${draft.kind}, ${draft.id},
+           ${to}, ${message}, 'failed', ${error})
       `;
+    } catch {
+      // Database without migration 0021: only quotes have an SMS log there.
+      if (draft.kind === "quote") {
+        await sql`
+          insert into sms_deliveries (company_id, quote_id, to_phone, body, status, error)
+          values (${doc.companyId}, ${draft.id}, ${to}, ${message}, 'failed', ${error})
+        `;
+      }
     }
   }
   await logCommunication({
@@ -216,7 +228,7 @@ export async function deliverSms(draft: SendDraft, input: { to: string; message:
     id: draft.id,
     owner: doc,
     channel: "sms",
-    subject: `${draft.kind[0].toUpperCase()}${draft.kind.slice(1)} ${draft.number}`,
+    subject: draft.kind === "payment" ? "Payment receipt" : `${draft.kind[0].toUpperCase()}${draft.kind.slice(1)} ${draft.number}`,
     body: message,
     sent: false,
   });

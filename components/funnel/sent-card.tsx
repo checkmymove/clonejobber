@@ -5,7 +5,7 @@ import type { SendKind } from "@/lib/send/types";
 import { Card } from "@/components/ui";
 
 /** Emails and texts sent for a document, newest first. Renders nothing before the first send. */
-export async function SentCard({ kind, id }: { kind: SendKind; id: string }) {
+export async function SentCard({ kind, id }: { kind: Exclude<SendKind, "payment">; id: string }) {
   const [emails, texts] = await Promise.all([
     listDeliveries(kind, id).catch(() => []),
     listSmsDeliveries(kind, id),

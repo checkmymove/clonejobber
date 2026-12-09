@@ -6,6 +6,8 @@ import { getInvoiceDetail } from "@/lib/invoices/queries";
 import { deriveInvoiceStatus } from "@/lib/invoices/status";
 import { getJobDetail } from "@/lib/jobs/queries";
 import { getQuoteDetail } from "@/lib/quotes/queries";
+import { getPaymentDetail } from "@/lib/payments/queries";
+import { paymentMethodLabel } from "@/lib/payments/constants";
 import { moneyText, pdfFileName, renderDocumentPdf, type PdfRow } from "./document";
 
 export type BuiltPdf = { bytes: Uint8Array; fileName: string; companyId: string };
@@ -148,6 +150,56 @@ export async function buildInvoicePdf(invoiceId: string): Promise<BuiltPdf | nul
     stamp: status === "paid" ? "PAID" : status === "past_due" ? "PAST DUE" : undefined,
   });
   return { bytes, fileName: pdfFileName("invoice", inv.number), companyId: company.id };
+}
+
+/** receipt.pdf: what was paid, how, and which invoices (or quote deposit) it went to. */
+export async function buildReceiptPdf(paymentId: string): Promise<BuiltPdf | null> {
+  const p = await getPaymentDetail(paymentId);
+  if (!p) return null;
+  const company = await companyName();
+  const deposit = p.kind === "deposit";
+  const applied = p.allocations.reduce((sum, a) => sum + a.amount, 0);
+  const lines = [
+    ...(deposit && p.quote_number && p.amount > applied
+      ? [
+          {
+            name: `Deposit for Quote #${p.quote_number}`,
+            description: "",
+            quantity: 1,
+            unitPrice: p.amount - applied,
+            total: p.amount - applied,
+          },
+        ]
+      : []),
+    ...p.allocations.map((a) => ({
+      name: `Invoice #${a.number}`,
+      description: `Invoice total ${moneyText(a.total)} · balance ${moneyText(a.balance)}`,
+      quantity: 1,
+      unitPrice: a.amount,
+      total: a.amount,
+    })),
+  ];
+  const bytes = await renderDocumentPdf({
+    heading: deposit ? "Deposit receipt" : "Payment receipt",
+    title: "",
+    companyName: company.name,
+    recipientName: p.client_name,
+    recipientLines: [...addressLines(p.client_address), p.client_phone ?? "", p.client_email ?? ""].filter(Boolean),
+    facts: [
+      { label: "Paid on", value: date(p.paid_on) },
+      { label: "Method", value: paymentMethodLabel(p.method) },
+      ...(p.reference ? [{ label: "Reference", value: p.reference }] : []),
+    ],
+    headline: { label: "Amount paid", value: moneyText(p.amount) },
+    lines,
+    showPrices: true,
+    totals: [{ label: "Amount paid", value: moneyText(p.amount), strong: true }],
+    note: [p.details.trim(), "Thank you for your payment. Please keep this receipt for your records."]
+      .filter(Boolean)
+      .join("\n\n"),
+    stamp: "PAID",
+  });
+  return { bytes, fileName: "receipt.pdf", companyId: company.id };
 }
 
 export function pdfDownload(pdf: BuiltPdf, disposition: "attachment" | "inline" = "attachment"): Response {
