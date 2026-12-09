@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatDateNumericLondon, formatGBP, penceToInput } from "@/lib/format";
-import { getInvoiceDetail } from "@/lib/invoices/queries";
+import { getInvoiceDetail, getInvoiceTerms } from "@/lib/invoices/queries";
+import { QUOTE_TERMS } from "@/lib/quotes/terms";
+import { InvoiceTermsCard } from "@/components/invoices/invoice-terms-card";
 import { INVOICE_STATUS_META } from "@/lib/invoices/status";
 import { getQuoteDeposits, listInvoicePayments } from "@/lib/payments/queries";
 import { paymentMethodLabel } from "@/lib/payments/constants";
@@ -27,11 +29,10 @@ import { InvoiceHeaderActions } from "@/components/invoices/invoice-actions";
 import { NotesCard } from "@/components/funnel/notes-card";
 import { StatusPill } from "@/components/funnel/list-kit";
 import {
-  CardTitle,
   LineItemsCard,
   type TotalRow,
 } from "@/components/funnel/document-cards";
-import { Card, PageHeader } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -40,13 +41,14 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const inv = await getInvoiceDetail(id);
   if (!inv) notFound();
 
-  const [payments, financials, request, client, companyId, deposits] = await Promise.all([
+  const [payments, financials, request, client, companyId, deposits, terms] = await Promise.all([
     listInvoicePayments(id),
     getClientFinancials(inv.client_id),
     inv.linked_request_id ? getRequestDetail(inv.linked_request_id) : null,
     getClientContact(inv.client_id),
     getCompanyId(),
     inv.deposit_quote_id ? getQuoteDeposits(inv.deposit_quote_id) : null,
+    getInvoiceTerms(inv.message, inv.quote_id, QUOTE_TERMS),
   ]);
   if (!client) notFound();
   const services = companyId ? await getActiveServices(companyId) : [];
@@ -156,14 +158,8 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         )}
 
         {snapshot && request ? <RequestInventoryCard snapshot={snapshot} files={request.files} /> : null}
+        <InvoiceTermsCard id={inv.id} terms={terms} />
         <NotesCard kind="invoice" id={inv.id} notes={inv.notes} />
-
-        {inv.message ? (
-          <Card className="h-fit p-5 xl:col-span-2">
-            <CardTitle>Contract / Disclaimer</CardTitle>
-            <p className="whitespace-pre-wrap text-sm text-ink">{inv.message}</p>
-          </Card>
-        ) : null}
 
         <SentCard kind="invoice" id={inv.id} />
 

@@ -213,3 +213,25 @@ export async function getInvoicePrefillFromJob(jobId: string): Promise<InvoicePr
     })),
   };
 }
+
+/** Old default text of the invoice message: not terms, so the quote's terms show instead. */
+const INVOICE_THANK_YOU =
+  "Thank you for your business. Please contact us with any questions regarding this invoice.";
+
+/**
+ * Terms and conditions shown on the invoice: its own text once edited there, otherwise
+ * the terms of the quote it came from, otherwise the company's standard terms.
+ */
+export async function getInvoiceTerms(
+  message: string,
+  quoteId: string | null,
+  fallback: string,
+): Promise<string> {
+  const own = message.trim();
+  if (own && own !== INVOICE_THANK_YOU) return message;
+  if (quoteId) {
+    const rows = await sql<{ message: string }[]>`select message from quotes where id = ${quoteId}`;
+    if (rows[0]?.message.trim()) return rows[0].message;
+  }
+  return fallback;
+}

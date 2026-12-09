@@ -226,3 +226,18 @@ export async function saveInvoiceLinesAction(
 ): Promise<ActionResult> {
   return runLifecycle(invoiceId, (tx, companyId) => updateInvoiceLines(tx, companyId, invoiceId, lines, adjust));
 }
+
+/** Terms and conditions pencil on the invoice page. */
+export async function saveInvoiceTerms(invoiceId: string, message: string): Promise<ActionResult> {
+  await requireAdmin();
+  const companyId = await getCompanyId();
+  if (!companyId) return { ok: false, message: "Company not found." };
+  const rows = await sql`
+    update invoices set message = ${message.trim()}, updated_at = now()
+    where id = ${invoiceId} and company_id = ${companyId}
+    returning id
+  `;
+  if (!rows[0]) return { ok: false, message: "Invoice not found" };
+  revalidatePath(`/faturas/${invoiceId}`);
+  return { ok: true, id: invoiceId };
+}

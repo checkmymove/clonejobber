@@ -143,7 +143,7 @@ export async function buildInvoicePdf(invoiceId: string): Promise<BuiltPdf | nul
     note: INVOICE_NOTE,
     appendix:
       inv.message.trim() && inv.message.trim() !== INVOICE_NOTE
-        ? { title: "Contract / Disclaimer", body: inv.message }
+        ? { title: "Terms and conditions", body: inv.message }
         : undefined,
     stamp: status === "paid" ? "PAID" : status === "past_due" ? "PAST DUE" : undefined,
   });
