@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function NovaInvoicePage({
   searchParams,
 }: {
-  searchParams: Promise<{ jobId?: string }>;
+  searchParams: Promise<{ jobId?: string; clientId?: string }>;
 }) {
   const sp = await searchParams;
   const clients = await listClientsForSelect(COMPANY_SLUG);
@@ -44,7 +44,10 @@ export default async function NovaInvoicePage({
   return (
     <div className="min-h-[calc(100dvh-6.5rem)] rounded-2xl bg-white px-6 py-8 sm:px-10">
       <div>
-        <NewInvoiceForm clients={clients} />
+        <NewInvoiceForm
+          clients={clients}
+          initialClientId={sp.clientId && isUuid(sp.clientId) ? sp.clientId : undefined}
+        />
       </div>
     </div>
   );

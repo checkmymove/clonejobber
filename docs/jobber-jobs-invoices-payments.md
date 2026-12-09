@@ -115,3 +115,21 @@ Valores curtos: £1,406, £81.9k.
 - Listas com o filtro "Status | All" que aplica ao escolher (`FilterBar` + `AutoSubmitSelect`) e "Clear filters". Estados dos requests em `lib/requests/metrics.ts`; filtros das quotes em `lib/quotes/metrics.ts` (`quoteFilterKey`).
 - Jobs: estado extra "Active" (tudo o que não está arquivado). "Ending within 30 days" ficou de fora: o Job To Go não tem jobs recorrentes.
 - Quotes enviadas sem resposta há 5 dias são arquivadas no 6.º dia (`lib/quotes/auto-archive.ts`), pelo cron diário `/api/cron/archive-quotes` e sempre que a lista de Quotes ou o Dashboard abre. Uma quote desarquivada depois de enviada não volta a ser arquivada. Separador "Archived (n)" na lista.
+
+## Página do cliente (observado em 9 dez 2026)
+
+Fonte: conta Jobber da Moving London (`/clients/:id?tab=info|communication|media`), via Chrome com porta de debug (fluxo REA), só leitura.
+
+**Cabeçalho**: ícone de pessoa + estado (Active), botões Email, More (Send Login Email, Log in as Client, Archive, Merge Client, Delete Client) e Create (Client, Request, Quote, Job, Invoice). Nome a 36px/900 com lápis de editar. Duas colunas de metadados com linhas separadoras: Main phone, Main email | Payment terms, Lead source, Ask for a review.
+
+**Separadores**: Client information, Communication, Files and media (sublinhado verde no ativo).
+
+**Client information**: Properties (+, cada morada com mapa e lápis, e os detalhes da morada), faixa Contacts com "Add Contact" (diálogo com título, nome, role, telefone, e-mail), Work overview (+ com Request/Quote/Job/Invoice; chip Status Active/All; chips por tipo; tabela Item · Date · Status · Amount, ex.: "Invoice #673 / Removal Service · Due on 8 Dec 2026 · Past due · Total / Balance"), Billing (+ com Collect payment, Record deposit, Invoice, Statement, Set initial balance; tabela Item · Applied to · Date · Amount e rodapé Current balance), faixa Payment methods, Client schedule (+ com Request/Task; filtros Type e Status; tabela Schedule · Title · Assigned · menu "Mark as incomplete"; linhas concluídas a cinzento) e Recent pricing (Line item · Quoted · Job, com data).
+
+**Communication**: um cartão com uma linha por envio (ícone e-mail/SMS, "To: nome, endereço", data, assunto a negrito + " - " + texto em 2 linhas, etiqueta Sent/Delivered). Clicar abre diálogo com Sent on, Status, From, To e a mensagem em texto.
+
+**Files and media**: "All files (N results)", pesquisa, Source (Client, Requests, Quotes, Jobs, Invoices, com Select all), File type, Date. Miniaturas 152px agrupadas por dia; clicar abre ecrã inteiro com nome, Client, Source (link), Added, Added by, miniaturas do mesmo dia e a imagem com Download e Abrir. Rodapé "Showing 1 - 3 of 3 items", 50/75/100 por página, anterior/seguinte.
+
+**Painel direito**: Overview (Lifetime value, Current balance com link para Billing), Tags (+ abre "Add tags" com Cancel/Save), Last communication (data, assunto, Read more…, seta para Communication), Notes (caixa tracejada "Leave an internal note…").
+
+**No Job To Go**: `app/(admin)/clientes/[id]/page.tsx` com `components/clients/client-view.tsx` (diálogos, menus, chips), `client-panels.tsx` (Tags, Notes, Communication, galeria) e `lib/clients/detail-queries.ts` (Billing, Client schedule, Recent pricing). Fontes de ficheiros: Client (upload manual) e Requests. Ficam de fora: login do cliente, merge, statements, saldo inicial, métodos de pagamento guardados.

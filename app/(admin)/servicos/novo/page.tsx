@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
 export default async function NovoServicoPage({
   searchParams,
 }: {
-  searchParams: Promise<{ quoteId?: string; date?: string }>;
+  searchParams: Promise<{ quoteId?: string; date?: string; clientId?: string }>;
 }) {
   const sp = await searchParams;
   const [clients, team, catalog] = await Promise.all([
@@ -101,7 +101,13 @@ export default async function NovoServicoPage({
   return (
     <div className="min-h-[calc(100dvh-6.5rem)] rounded-2xl bg-white px-6 py-8 sm:px-10">
       <div>
-        <NewJobForm clients={clients} team={team} catalog={catalog} today={visitDay} />
+        <NewJobForm
+          clients={clients}
+          team={team}
+          catalog={catalog}
+          today={visitDay}
+          initialClientId={sp.clientId && isUuid(sp.clientId) ? sp.clientId : undefined}
+        />
       </div>
     </div>
   );

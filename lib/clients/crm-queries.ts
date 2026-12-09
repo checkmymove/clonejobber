@@ -53,9 +53,12 @@ export interface WorkItem {
   kind: "request" | "quote" | "job" | "invoice";
   ref: string;
   date: string;
+  dateLabel: string;
   status: string;
   statusLabel: string;
   detail: string;
+  total: number | null;
+  balance: number | null;
 }
 
 export interface Communication {
@@ -66,6 +69,9 @@ export interface Communication {
   body: string;
   status: string;
   request_id: string | null;
+  quote_id: string | null;
+  job_id: string | null;
+  invoice_id: string | null;
   sent_at: string | null;
   opened_at: string | null;
   created_at: string;
@@ -78,6 +84,7 @@ export interface ClientFile {
   file_size: number;
   source: "request" | "manual";
   source_id: string | null;
+  source_ref: string | null;
   created_at: string;
   url: string;
 }
@@ -148,7 +155,7 @@ const SCOPE: Record<
   request: { active: ["new", "review", "quoted"], archived: ["archived"] },
   quote: { active: ["draft", "sent", "changes_requested", "approved"], archived: ["rejected", "expired"] },
   job: { active: ["scheduled", "in_progress"], archived: ["done", "cancelled"] },
-  invoice: { active: ["draft", "sent", "overdue"], archived: ["paid", "cancelled"] },
+  invoice: { active: ["draft", "sent", "overdue"], archived: ["paid", "bad_debt", "cancelled"] },
 };
 
 function inScope(
@@ -164,7 +171,7 @@ export async function getWorkOverview(
   clientId: string,
   types: ("request" | "quote" | "job" | "invoice")[],
   scope: "active" | "archived" | "all",
-): Promise<{ items: WorkItem[]; pendingModules: string[] }> {
+): Promise<{ items: WorkItem[] }> {
   const items: WorkItem[] = [];
 
   if (types.includes("request")) {
@@ -188,9 +195,12 @@ export async function getWorkOverview(
         kind: "request",
         ref: r.number,
         date: r.submitted_at,
+        dateLabel: "Requested on",
         status: r.status,
         statusLabel: labels[r.status] ?? r.status,
         detail: r.pickup ?? "",
+        total: null,
+        balance: null,
       });
     }
   }
@@ -201,15 +211,16 @@ export async function getWorkOverview(
       number: string;
       status: string;
       created_at: string;
+      title: string;
       total: number;
       archived_at: string | null;
     }[]>`
-      select id, number, status, created_at, total, archived_at from quotes
+      select id, number, status, created_at, title, total, archived_at from quotes
       where client_id = ${clientId} order by created_at desc
     `;
     const labels: Record<string, string> = {
       draft: "Draft",
-      sent: "Sent",
+      sent: "Awaiting response",
       changes_requested: "Changes requested",
       approved: "Approved",
       rejected: "Declined",
@@ -225,20 +236,31 @@ export async function getWorkOverview(
         kind: "quote",
         ref: r.number,
         date: r.created_at,
+        dateLabel: "Created on",
         status: archived ? "archived" : r.status,
         statusLabel: archived ? "Archived" : labels[r.status] ?? r.status,
-        detail: `${(r.total / 100).toFixed(2)}`,
+        detail: r.title,
+        total: r.total,
+        balance: null,
       });
     }
   }
 
   if (types.includes("job")) {
-    const rows = await sql<{ id: string; number: string; status: string; created_at: string; title: string }[]>`
-      select id, number, status, created_at, title from jobs
+    const rows = await sql<{
+      id: string;
+      number: string;
+      status: string;
+      created_at: string;
+      scheduled_date: string | null;
+      title: string;
+      total: number;
+    }[]>`
+      select id, number, status, created_at, scheduled_date::text, title, total from jobs
       where client_id = ${clientId} order by created_at desc
     `;
     const labels: Record<string, string> = {
-      scheduled: "Scheduled",
+      scheduled: "Upcoming",
       in_progress: "In progress",
       done: "Completed",
       cancelled: "Cancelled",
@@ -249,28 +271,40 @@ export async function getWorkOverview(
         id: r.id,
         kind: "job",
         ref: r.number,
-        date: r.created_at,
+        date: r.scheduled_date ?? r.created_at,
+        dateLabel: r.scheduled_date ? "Scheduled for" : "Created on",
         status: r.status,
         statusLabel: labels[r.status] ?? r.status,
         detail: r.title,
+        total: r.total,
+        balance: null,
       });
     }
   }
 
   if (types.includes("invoice")) {
-    const rows = await sql<{ id: string; number: string; status: string; created_at: string; total: number }[]>`
+    const rows = await sql<{
+      id: string;
+      number: string;
+      status: string;
+      due_on: string;
+      subject: string;
+      total: number;
+      balance: number;
+    }[]>`
       select id, number,
         case when status = 'sent' and due_on < (timezone('Europe/London', now()))::date
           then 'overdue' else status end as status,
-        created_at, total
+        due_on::text, subject, total, balance
       from invoices where client_id = ${clientId} order by created_at desc
     `;
     const labels: Record<string, string> = {
       draft: "Draft",
-      sent: "Sent",
+      sent: "Awaiting payment",
       paid: "Paid",
       overdue: "Past due",
-      cancelled: "Cancelled",
+      bad_debt: "Bad debt",
+      cancelled: "Voided",
     };
     for (const r of rows) {
       if (!inScope("invoice", r.status, scope)) continue;
@@ -278,16 +312,19 @@ export async function getWorkOverview(
         id: r.id,
         kind: "invoice",
         ref: r.number,
-        date: r.created_at,
+        date: r.due_on,
+        dateLabel: "Due on",
         status: r.status,
         statusLabel: labels[r.status] ?? r.status,
-        detail: `${(r.total / 100).toFixed(2)}`,
+        detail: r.subject,
+        total: r.total,
+        balance: r.balance,
       });
     }
   }
 
   items.sort((a, b) => +new Date(b.date) - +new Date(a.date));
-  return { items, pendingModules: [] };
+  return { items };
 }
 
 export interface Financials {
@@ -330,7 +367,7 @@ export async function getCommunications(
 ): Promise<Communication[]> {
   return sql<Communication[]>`
     select id, channel, direction, subject, body, status, request_id,
-           sent_at, opened_at, created_at
+           quote_id, job_id, invoice_id, sent_at, opened_at, created_at
     from communications where client_id = ${clientId}
     order by created_at desc limit 100
   `;
@@ -341,69 +378,67 @@ export async function getLastCommunication(
 ): Promise<Communication | null> {
   const rows = await sql<Communication[]>`
     select id, channel, direction, subject, body, status, request_id,
-           sent_at, opened_at, created_at
+           quote_id, job_id, invoice_id, sent_at, opened_at, created_at
     from communications where client_id = ${clientId}
     order by created_at desc limit 1
   `;
   return rows[0] ?? null;
 }
 
+export interface ClientFileFilter {
+  /** Empty = every source. */
+  sources: ("client" | "request")[];
+  kind: "all" | "images" | "documents";
+  q: string;
+  /** Only files added on or after this instant. */
+  since: Date | null;
+}
+
 export async function getClientFiles(
   clientId: string,
-  source: "all" | "request" | "manual",
-  kind: "all" | "images" | "documents",
+  filter: ClientFileFilter,
   limit: number,
   offset: number,
 ): Promise<{ files: ClientFile[]; total: number }> {
   const typeCond =
-    kind === "all"
+    filter.kind === "all"
       ? sql``
-      : kind === "images"
+      : filter.kind === "images"
         ? sql`and mime_type like 'image/%'`
         : sql`and mime_type not like 'image/%'`;
-  const files = await sql<ClientFile[]>`
+  const sources = filter.sources.length ? filter.sources.map((x) => (x === "client" ? "manual" : x)) : ["request", "manual"];
+  const like = `%${filter.q.trim().replace(/[\\%_]/g, (m) => "\\" + m)}%`;
+  const since = filter.since ? filter.since.toISOString() : null;
+  const rows = await sql<(ClientFile & { n: number; source_ref: string | null })[]>`
     with unified as (
       select ra.id, ra.file_name, ra.mime_type, ra.file_size, ra.created_at,
-             'request'::text as source, ra.request_id::text as source_id
+             'request'::text as source, ra.request_id::text as source_id, r.number as source_ref
       from request_attachments ra
       join requests r on r.id = ra.request_id
-      where r.client_id = ${clientId} ${typeCond}
+      where r.client_id = ${clientId}
       union all
       select cf.id, cf.file_name, cf.mime_type, cf.file_size, cf.created_at,
-             'manual'::text as source, null::text as source_id
+             'manual'::text as source, null::text as source_id, null::text as source_ref
       from client_files cf
-      where cf.client_id = ${clientId} ${typeCond}
+      where cf.client_id = ${clientId}
     )
-    select * from unified
-    where (${source} = 'all' or source = ${source})
+    select *, count(*) over ()::int as n from unified
+    where source = any(${sources}::text[])
+      and file_name ilike ${like}
+      and (${since}::timestamptz is null or created_at >= ${since}::timestamptz)
+      ${typeCond}
     order by created_at desc
     limit ${limit} offset ${offset}
   `;
-  const counted = await sql<{ n: number }[]>`
-    with unified as (
-      select ra.id, ra.mime_type,
-             'request'::text as source
-      from request_attachments ra
-      join requests r on r.id = ra.request_id
-      where r.client_id = ${clientId} ${typeCond}
-      union all
-      select cf.id, cf.mime_type,
-             'manual'::text as source
-      from client_files cf
-      where cf.client_id = ${clientId} ${typeCond}
-    )
-    select count(*)::int as n from unified
-    where (${source} = 'all' or source = ${source})
-  `;
   return {
-    files: files.map((f) => ({
+    files: rows.map(({ n: _n, ...f }) => ({
       ...f,
       url:
         f.source === "request"
           ? `/api/requests/${f.source_id}/files/${f.id}`
           : `/api/clients/${clientId}/files/${f.id}`,
     })),
-    total: counted[0].n,
+    total: rows[0]?.n ?? 0,
   };
 }
 

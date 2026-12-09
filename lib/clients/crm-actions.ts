@@ -148,6 +148,56 @@ export async function addProperty(
   return { ok: true };
 }
 
+export async function updateProperty(
+  clientId: string,
+  propertyId: string,
+  _prev: ActionResult,
+  formData: FormData,
+): Promise<ActionResult> {
+  await requireAdmin();
+  const input: PropertyInput = {
+    label: String(formData.get("label") ?? "Other"),
+    addressLine: String(formData.get("addressLine") ?? ""),
+    city: String(formData.get("city") ?? ""),
+    postcode: String(formData.get("postcode") ?? ""),
+    instructions: String(formData.get("instructions") ?? ""),
+    isPrimary: formData.get("isPrimary") === "on",
+    isBilling: formData.get("isBilling") === "on",
+  };
+  const street2 = String(formData.get("street2") ?? "");
+  const county = String(formData.get("county") ?? "");
+  const country = String(formData.get("country") ?? "United Kingdom");
+  const taxRate = String(formData.get("taxRate") ?? "");
+  const errors = validateProperty(input);
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  if (!(await mustOwn(clientId))) return { ok: false, message: "Client not found." };
+
+  await sql.begin(async (tx) => {
+    if (input.isPrimary) {
+      await tx`update client_addresses set is_primary = false where client_id = ${clientId} and id <> ${propertyId}`;
+    }
+    await tx`
+      update client_addresses set
+        label = ${input.label}, address_line = ${input.addressLine.trim()},
+        street_2 = ${street2.trim()}, city = ${input.city.trim()}, county = ${county.trim()},
+        postcode = ${input.postcode.trim()}, country = ${country.trim() || "United Kingdom"},
+        tax_rate = ${taxRate.trim() || null}, instructions = ${input.instructions.trim()},
+        is_primary = ${input.isPrimary}, is_billing = ${input.isBilling}
+      where id = ${propertyId} and client_id = ${clientId}
+    `;
+    // Keep exactly one primary while any property exists.
+    await tx`
+      update client_addresses set is_primary = true
+      where id = (select id from client_addresses
+                  where client_id = ${clientId} order by created_at limit 1)
+        and not exists (select 1 from client_addresses
+                        where client_id = ${clientId} and is_primary = true)
+    `;
+  });
+  revalidate(clientId);
+  return { ok: true };
+}
+
 export async function deleteProperty(
   clientId: string,
   propertyId: string,

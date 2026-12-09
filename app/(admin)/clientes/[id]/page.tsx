@@ -1,50 +1,107 @@
 import Link from "next/link";
-import { sql } from "@/lib/db";
+import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
-import { formatDateLondon, formatGBP } from "@/lib/format";
+import {
+  Bell,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  CircleUserRound,
+  ClipboardCheck,
+  Contact,
+  CreditCard,
+  FileText,
+  Hammer,
+  Inbox,
+  ListTodo,
+  Mail,
+  MapPin,
+  Pencil,
+  Plus,
+  ReceiptText,
+  Search,
+  Trash2,
+  Truck,
+  Upload,
+  UserRound,
+  Wallet,
+} from "lucide-react";
+import { sql } from "@/lib/db";
+import { cn } from "@/lib/cn";
+import { formatPounds } from "@/lib/format";
+import { getCompanyName } from "@/lib/company";
 import {
   addAppointment,
   addContact,
   addNote,
   addProperty,
   addTag,
-  deleteContact,
   deleteClientFile,
+  deleteContact,
   deleteNote,
   deleteProperty,
   logMessage,
   removeTag,
   setAppointmentStatus,
   updateProfile,
+  updateProperty,
   uploadClientFile,
 } from "@/lib/clients/crm-actions";
 import {
-  getAppointments,
   getClientFiles,
+  getClientFinancials,
   getCommunications,
   getContacts,
   getCrmClient,
-  getClientFinancials,
   getLastCommunication,
   getNotes,
   getProperties,
   getTags,
   getWorkOverview,
   mapLink,
+  type WorkItem,
 } from "@/lib/clients/crm-queries";
-import { Badge, Card, EmptyState } from "@/components/ui";
+import {
+  getClientBilling,
+  getClientSchedule,
+  getRecentPricing,
+  type ScheduleKind,
+  type ScheduleRow,
+} from "@/lib/clients/detail-queries";
+import { htmlToText } from "@/lib/clients/html-text";
+import { ClickableRow } from "@/components/clickable-row";
+import {
+  ChipMulti,
+  ChipSelect,
+  DialogButton,
+  LinkSelect,
+  MenuButton,
+  ghostButton,
+  iconButton,
+} from "@/components/clients/client-view";
+import {
+  ActionMenu,
+  CommunicationList,
+  MediaGallery,
+  NotesCard,
+  TagsCard,
+  type CommRow,
+  type MediaFile,
+} from "@/components/clients/client-panels";
 import {
   AppointmentForm,
   ContactForm,
   FileUploadForm,
   MessageForm,
-  NoteForm,
   ProfileForm,
   PropertyForm,
-  TagForm,
 } from "@/components/clients/crm-forms";
 
 export const dynamic = "force-dynamic";
+
+// Client page, modelled on Jobber's client view (observed 9 Dec 2026):
+// header with metadata, tabs Client information / Communication / Files and
+// media, and a right panel with Overview, Tags, Last communication and Notes.
 
 const STATUS_LABEL: Record<string, string> = {
   lead: "Lead",
@@ -61,718 +118,1075 @@ const TERMS_LABEL: Record<string, string> = {
   custom: "Custom",
 };
 
-const TYPE_TABS = [
-  { key: "all", label: "All" },
-  { key: "request", label: "Requests" },
-  { key: "quote", label: "Quotes" },
-  { key: "job", label: "Jobs" },
-  { key: "invoice", label: "Invoices" },
-] as const;
+const ink = "text-[#032b3a]";
+const text = "text-[#233d48]";
+const soft = "text-[#49646f]";
+const card = "rounded-lg border border-[#dadfe2] bg-white";
+const h3 = cn("text-xl font-bold", ink);
+const th = cn("px-4 py-3.5 text-left text-sm font-bold", text);
+const td = "px-4 py-3.5 align-middle";
 
-type Scope = "active" | "archived" | "all";
+const KIND_ICON: Record<WorkItem["kind"], { icon: typeof Inbox; tone: string; label: string }> = {
+  request: { icon: Inbox, tone: "text-[#b25d0a]", label: "Requests" },
+  quote: { icon: FileText, tone: "text-[#a6314a]", label: "Quotes" },
+  job: { icon: Hammer, tone: "text-[#4b8f1f]", label: "Jobs" },
+  invoice: { icon: ReceiptText, tone: "text-[#2b5bb5]", label: "Invoices" },
+};
+const KIND_WORD: Record<WorkItem["kind"], string> = { request: "Request", quote: "Quote", job: "Job", invoice: "Invoice" };
+const KIND_HREF: Record<WorkItem["kind"], string> = {
+  request: "/solicitacoes",
+  quote: "/cotacoes",
+  job: "/servicos",
+  invoice: "/faturas",
+};
+
+const SCHEDULE_ICON: Record<ScheduleKind, { icon: typeof Inbox; tone: string }> = {
+  assessment: { icon: ClipboardCheck, tone: "text-[#b25d0a]" },
+  task: { icon: ListTodo, tone: "text-[#2b5bb5]" },
+  event: { icon: CalendarDays, tone: "text-[#6a4fb5]" },
+  visit: { icon: Truck, tone: "text-[#4b8f1f]" },
+  reminder: { icon: Bell, tone: "text-[#d24232]" },
+};
+
+/** Jobber status pill: soft background, coloured dot. */
+function StatusPill({ status, label }: { status: string; label: string }) {
+  const tone =
+    ["overdue", "rejected", "failed", "bad_debt"].includes(status)
+      ? { bg: "bg-[#faecea]", dot: "bg-[#d24232]", text: "text-[#7a0c00]" }
+      : ["approved", "paid", "done", "active", "quoted", "converted"].includes(status)
+        ? { bg: "bg-[#e7f0e5]", dot: "bg-[#388523]", text: "text-[#1a430f]" }
+        : ["new", "review", "changes_requested", "in_progress", "lead"].includes(status)
+          ? { bg: "bg-[#fdf3dc]", dot: "bg-[#d9a400]", text: "text-[#5c4300]" }
+          : ["sent", "scheduled"].includes(status)
+            ? { bg: "bg-[#e5eefa]", dot: "bg-[#3d74d4]", text: "text-[#173d7a]" }
+            : { bg: "bg-[#eef1f2]", dot: "bg-[#8a9ba3]", text: "text-[#032b3a]" };
+  return (
+    <span className={cn("inline-flex h-6 items-center gap-1.5 rounded-full pl-2 pr-2.5 text-xs", tone.bg, tone.text)}>
+      <span className={cn("h-2 w-2 rounded-full", tone.dot)} aria-hidden />
+      {label}
+    </span>
+  );
+}
+
+function CardHeader({ title, action, id }: { title: string; action?: ReactNode; id?: string }) {
+  return (
+    <div className="flex min-h-[72px] items-center justify-between gap-3 px-4 py-4">
+      <h3 id={id} className={h3}>
+        {title}
+      </h3>
+      {action}
+    </div>
+  );
+}
+
+/** Thin banner card (Contacts, Payment methods). */
+function Banner({ icon, title, body, action }: { icon: ReactNode; title: string; body: string; action?: ReactNode }) {
+  return (
+    <section className={cn(card, "flex items-center gap-4 p-4")}>
+      <span className={text}>{icon}</span>
+      <span className="h-6 w-px bg-[#dadfe2]" aria-hidden />
+      <p className={cn("min-w-0 flex-1 text-sm", text)}>
+        <span className={cn("font-bold", ink)}>{title}</span> - {body}
+      </p>
+      {action}
+    </section>
+  );
+}
+
+const fmtLong = (d: string | Date) =>
+  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" }).format(
+    typeof d === "string" ? new Date(d.length === 10 ? `${d}T12:00:00Z` : d) : d,
+  );
+const fmtNum = (d: string | Date) =>
+  new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/London" }).format(
+    typeof d === "string" ? new Date(d.length === 10 ? `${d}T12:00:00Z` : d) : d,
+  );
+const fmtStamp = (d: string | Date) =>
+  new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Europe/London",
+  })
+    .format(new Date(d));
+const fmtShort = (d: string | Date) =>
+  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" }).format(new Date(d));
+const fmtTime = (hhmm: string) => {
+  const m = hhmm.match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return hhmm;
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? "am" : "pm"}`;
+};
+/** Jobber shows money with pence: £525.00. */
+const formatGBP = (pence: number) => formatPounds(pence / 100);
+const shortRef = (ref: string) => `#${ref.replace(/^[A-Z]+-/i, "")}`;
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join("");
+
+type Tab = "info" | "communication" | "media";
+
+/** Comma list with `v` added or removed; undefined when it ends empty. */
+const toggle = (list: string[], v: string) =>
+  (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]).join(",") || undefined;
+type SP = Record<string, string | undefined>;
 
 export default async function ClientDetailPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{
-    tab?: string;
-    type?: string;
-    scope?: string;
-    fsrc?: string;
-    fkind?: string;
-    page?: string;
-  }>;
+  searchParams: Promise<SP>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const tab = sp.tab === "communication" || sp.tab === "files" ? sp.tab : "info";
+  const tab: Tab =
+    sp.tab === "communication" ? "communication" : sp.tab === "media" || sp.tab === "files" ? "media" : "info";
 
   const c = await getCrmClient(id);
   if (!c) notFound();
 
-  const scope: Scope =
-    sp.scope === "archived" || sp.scope === "all" ? sp.scope : "active";
-  const typeKey = sp.type ?? "all";
-  const types = (
-    typeKey === "all" ? ["request", "quote", "job", "invoice"] : [typeKey]
-  ) as ("request" | "quote" | "job" | "invoice")[];
-
-  const fsrc = sp.fsrc === "request" || sp.fsrc === "manual" ? sp.fsrc : "all";
-  const fkind = sp.fkind === "images" || sp.fkind === "documents" ? sp.fkind : "all";
+  // Work overview filters.
+  const scope = sp.scope === "all" ? "all" : "active";
+  const typeKey = (["request", "quote", "job", "invoice"] as const).find((t) => t === sp.type) ?? null;
+  // Client schedule filters.
+  const stype = (["assessment", "task", "event", "visit", "reminder"] as const).find((t) => t === sp.stype) ?? null;
+  const sstatus = (["scheduled", "overdue", "done", "cancelled"] as const).find((t) => t === sp.sstatus) ?? null;
+  // Files filters.
+  const fsrc = (sp.src ?? "").split(",").filter((x): x is "client" | "request" => x === "client" || x === "request");
+  const fkinds = (sp.ftype ?? "").split(",").filter((x): x is "images" | "documents" => x === "images" || x === "documents");
+  const fkind = fkinds.length === 1 ? fkinds[0] : "all";
+  const fdate = (["7", "30", "365"] as const).find((d) => d === sp.date) ?? null;
+  const fq = (sp.q ?? "").slice(0, 100);
+  const perPage = [50, 75, 100].includes(Number(sp.per)) ? Number(sp.per) : 50;
   const filePage = Math.max(1, Number(sp.page ?? 1) || 1);
-  const PER_PAGE = 50;
 
   const [
     properties,
     contacts,
     work,
     financials,
+    billing,
+    schedule,
+    pricing,
     comms,
     lastComm,
-    filesDate,
+    files,
     notes,
     tags,
-    appointments,
     referrals,
+    companyName,
   ] = await Promise.all([
     getProperties(id),
     getContacts(id),
-    getWorkOverview(id, types, scope),
+    tab === "info"
+      ? getWorkOverview(id, typeKey ? [typeKey] : ["request", "quote", "job", "invoice"], scope)
+      : Promise.resolve({ items: [] as WorkItem[] }),
     getClientFinancials(id),
+    tab === "info" ? getClientBilling(id) : Promise.resolve([]),
+    tab === "info" ? getClientSchedule(id) : Promise.resolve([] as ScheduleRow[]),
+    tab === "info" ? getRecentPricing(id) : Promise.resolve([]),
     tab === "communication" ? getCommunications(id) : Promise.resolve([]),
     getLastCommunication(id),
-    tab === "files"
-      ? getClientFiles(id, fsrc, fkind, PER_PAGE, (filePage - 1) * PER_PAGE)
+    tab === "media"
+      ? getClientFiles(
+          id,
+          {
+            sources: fsrc,
+            kind: fkind,
+            q: fq,
+            since: fdate ? new Date(Date.now() - Number(fdate) * 86_400_000) : null,
+          },
+          perPage,
+          (filePage - 1) * perPage,
+        )
       : Promise.resolve({ files: [], total: 0 }),
     getNotes(id),
     getTags(id),
-    getAppointments(id),
     // Referrals need migration 0027; before it runs the card is just empty.
     sql<{ id: string; name: string; contact: string; note: string; created_at: string }[]>`
       select id, name, contact, note, created_at from referrals where client_id = ${id} order by created_at desc limit 20
     `.catch(() => []),
+    getCompanyName(),
   ]);
 
-  const fullName = `${c.title ? c.title + " " : ""}${c.first_name} ${c.last_name}`;
-  const qs = (extra: Record<string, string>) => {
-    const p = new URLSearchParams({ tab, ...extra });
-    return `?${p.toString()}`;
+  const fullName = `${c.title ? c.title + " " : ""}${c.first_name} ${c.last_name}`.trim();
+  const base = `/clientes/${id}`;
+  /** Current URL with some params changed (empty values dropped). */
+  const href = (over: SP) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries({ ...sp, ...over })) if (v) p.set(k, v);
+    const s = p.toString();
+    return s ? `${base}?${s}` : base;
   };
 
+  const profileForm = (
+    <ProfileForm
+      action={updateProfile.bind(null, id)}
+      defaults={{
+        title: c.title,
+        firstName: c.first_name,
+        lastName: c.last_name,
+        companyName: c.company_name ?? "",
+        clientType: c.client_type,
+        status: c.status,
+        email: c.email,
+        phone: c.phone,
+        phoneMobile: c.phone_mobile,
+        paymentTerms: c.payment_terms,
+        paymentTermsCustom: c.payment_terms_custom ?? "",
+        askForReview: c.ask_for_review,
+      }}
+    />
+  );
+
+  const createItems = (["request", "quote", "job", "invoice"] as const).map((k) => {
+    const I = KIND_ICON[k];
+    return {
+      label: KIND_WORD[k],
+      icon: <I.icon size={20} className={I.tone} />,
+      href:
+        k === "request"
+          ? "/solicitacoes/novo"
+          : k === "quote"
+            ? `/cotacoes/novo?clientId=${id}`
+            : k === "job"
+              ? `/servicos/novo?clientId=${id}`
+              : `/faturas/novo?clientId=${id}`,
+    };
+  });
+
+  const termsLabel =
+    c.payment_terms === "custom" ? c.payment_terms_custom || "Custom" : (TERMS_LABEL[c.payment_terms] ?? c.payment_terms);
+  const meta = (k: string, v: ReactNode) => (
+    <div key={k} className="grid grid-cols-[128px_1fr] gap-2 border-b border-[#dadfe2] py-3.5 text-sm last:border-0">
+      <dt className={soft}>{k}</dt>
+      <dd className={cn("min-w-0 break-words", text)}>{v}</dd>
+    </div>
+  );
+  const phoneLink = (p: string) => (
+    <a href={`tel:${p.replace(/\s/g, "")}`} className="text-[#388523] underline underline-offset-2">
+      {p}
+    </a>
+  );
+
   return (
-    <div>
-      {/* Header */}
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Badge tone={c.status === "active" ? "done" : "draft"}>
-              {STATUS_LABEL[c.status] ?? c.status}
-            </Badge>
-            {c.client_type === "company" ? <Badge tone="sent">Company</Badge> : null}
-          </div>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-ink">
-            {fullName}
-          </h1>
-          {c.company_name ? (
-            <p className="text-sm text-ink-soft">{c.company_name}</p>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-2">
-          <Link
-            href={`/clientes/${id}?tab=communication`}
-            className="inline-flex h-10 items-center rounded-xl border border-line bg-card px-4 text-sm font-bold text-ink hover:bg-cream"
-          >
-            ✉ Email
-          </Link>
-          <details className="relative">
-            <summary className="inline-flex h-10 cursor-pointer list-none items-center rounded-xl bg-ink px-4 text-sm font-bold text-white hover:opacity-90">
-              + Create
-            </summary>
-            <div className="absolute right-0 top-12 z-30 w-56 rounded-2xl border border-line bg-card p-2 shadow-xl">
-              <a
-                href={`${process.env.NEXT_PUBLIC_APP_URL ?? ""}/r/moving-london`}
-                target="_blank"
-                rel="noreferrer"
-                className="block rounded-xl px-3 py-2.5 text-sm font-semibold text-ink hover:bg-cream"
-              >
-                Request
-              </a>
-              <a
-                href="#schedule"
-                className="block rounded-xl px-3 py-2.5 text-sm font-semibold text-ink hover:bg-cream"
-              >
-                Appointment
-              </a>
-              <Link
-                href={`/cotacoes/novo?clientId=${id}`}
-                className="block rounded-xl px-3 py-2.5 text-sm font-semibold text-ink hover:bg-cream"
-              >
-                Quote
-              </Link>
-              {["Job", "Invoice"].map((m) => (
-                <span
-                  key={m}
-                  className="block cursor-not-allowed rounded-xl px-3 py-2.5 text-sm font-semibold text-ink-mute"
-                  title={`${m} module arrives in its own phase`}
-                >
-                  {m} · coming soon
-                </span>
-              ))}
-            </div>
-          </details>
-          <Link
-            href="/clientes"
-            className="inline-flex h-10 items-center rounded-xl border border-line bg-card px-4 text-sm font-bold text-ink hover:bg-cream"
-          >
-            ←
-          </Link>
-        </div>
-      </div>
-
-      {/* Quick info */}
-      <Card className="mb-4 grid grid-cols-1 gap-x-8 gap-y-1.5 p-4 text-sm sm:grid-cols-2">
-        <p>
-          <span className="text-ink-mute">Main phone: </span>
-          <a href={`tel:${c.phone.replace(/\s/g, "")}`} className="font-bold text-accent hover:underline">
-            {c.phone}
-          </a>
-        </p>
-        {c.phone_mobile ? (
-          <p>
-            <span className="text-ink-mute">Mobile phone: </span>
-            <a href={`tel:${c.phone_mobile.replace(/\s/g, "")}`} className="font-bold text-accent hover:underline">
-              {c.phone_mobile}
-            </a>
-          </p>
-        ) : null}
-        <p>
-          <span className="text-ink-mute">Main email: </span>
-          <a href={`mailto:${c.email}`} className="font-bold text-accent [overflow-wrap:anywhere] hover:underline">
-            {c.email}
-          </a>
-        </p>
-        <p>
-          <span className="text-ink-mute">Payment terms: </span>
-          <span className="font-semibold text-ink">
-            {c.payment_terms === "custom"
-              ? c.payment_terms_custom ?? "Custom"
-              : (TERMS_LABEL[c.payment_terms] ?? c.payment_terms)}
-          </span>
-        </p>
-        <p>
-          <span className="text-ink-mute">Lead source: </span>
-          <span className="font-semibold text-ink">{c.lead_source ?? "—"}</span>
-        </p>
-        <p>
-          <span className="text-ink-mute">Ask for a review: </span>
-          <span className="font-semibold text-ink">{c.ask_for_review ? "Yes" : "No"}</span>
-        </p>
-      </Card>
-
-      {/* Tabs */}
-      <div className="mb-4 flex gap-1 rounded-xl border border-line bg-card p-1 text-sm font-bold">
-        {(
-          [
-            ["info", "Client information"],
-            ["communication", `Communication${comms.length ? ` (${comms.length})` : ""}`],
-            ["files", "Files and media"],
-          ] as const
-        ).map(([key, label]) => (
-          <Link
-            key={key}
-            href={`/clientes/${id}?tab=${key}`}
-            className={
-              tab === key
-                ? "flex-1 rounded-lg bg-cream px-3 py-2 text-center text-ink"
-                : "flex-1 rounded-lg px-3 py-2 text-center text-ink-soft hover:text-ink"
-            }
-          >
-            {label}
-          </Link>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1fr_300px]">
+    <div className="overflow-hidden rounded-2xl border border-[#dadfe2] bg-white">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_350px]">
+        {/* ------------------------------------------------------------ main */}
         <div className="min-w-0">
-          {tab === "info" ? (
-            <div className="space-y-4">
-              <Card className="p-5" >
-                <h2 id="profile" className="mb-3 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-                  Profile · edit
-                </h2>
-                <ProfileForm
-                  action={updateProfile.bind(null, id)}
-                  defaults={{
-                    title: c.title,
-                    firstName: c.first_name,
-                    lastName: c.last_name,
-                    companyName: c.company_name ?? "",
-                    clientType: c.client_type,
-                    status: c.status,
-                    email: c.email,
-                    phone: c.phone,
-                    phoneMobile: c.phone_mobile,
-                    paymentTerms: c.payment_terms,
-                    paymentTermsCustom: c.payment_terms_custom ?? "",
-                    askForReview: c.ask_for_review,
-                  }}
+          <header className="border-b border-[#dadfe2] px-5 pb-6 pt-6 sm:px-8">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <CircleUserRound size={20} className={text} aria-hidden />
+                <StatusPill status={c.status} label={STATUS_LABEL[c.status] ?? c.status} />
+                {c.client_type === "company" ? <StatusPill status="sent" label="Company" /> : null}
+              </div>
+              <div className="flex items-center gap-2">
+                <DialogButton
+                  title={`Message ${c.first_name}`}
+                  ariaLabel="Email client"
+                  className={iconButton}
+                  label={<Mail size={20} />}
+                >
+                  <MessageForm action={logMessage.bind(null, id)} />
+                </DialogButton>
+                <MenuButton
+                  ariaLabel="More"
+                  className={iconButton}
+                  label={<span className="text-lg font-bold leading-none">···</span>}
+                  items={[
+                    { label: "Edit client details", icon: <Pencil size={18} />, dialog: { title: "Edit client", content: profileForm } },
+                    { label: "Log a text message", icon: <Mail size={18} />, dialog: { title: "Log text message", content: <MessageForm action={logMessage.bind(null, id)} defaultChannel="sms" /> } },
+                    { label: "Back to clients", icon: <ChevronLeft size={18} />, href: "/clientes" },
+                  ]}
                 />
-              </Card>
+                <MenuButton
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#388523] bg-[#388523] px-4 text-sm font-semibold text-white hover:bg-[#2f721d]"
+                  label={
+                    <>
+                      <Plus size={18} /> Create
+                    </>
+                  }
+                  items={createItems}
+                />
+              </div>
+            </div>
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <h1 className={cn("min-w-0 text-[30px] font-black leading-tight tracking-tight sm:text-[36px]", ink)}>
+                {fullName}
+              </h1>
+              <DialogButton title="Edit client" ariaLabel="Edit client details" className={ghostButton} label={<Pencil size={20} />}>
+                {profileForm}
+              </DialogButton>
+            </div>
+            {c.company_name ? <p className={cn("text-sm", soft)}>{c.company_name}</p> : null}
+            <div className="mt-4 grid grid-cols-1 gap-x-4 md:grid-cols-2">
+              <dl>
+                {meta("Main phone", phoneLink(c.phone))}
+                {c.phone_mobile ? meta("Mobile phone", phoneLink(c.phone_mobile)) : null}
+                {meta(
+                  "Main email",
+                  <a href={`mailto:${c.email}`} className="text-[#388523] underline underline-offset-2">
+                    {c.email}
+                  </a>,
+                )}
+              </dl>
+              <dl>
+                {meta("Payment terms", termsLabel)}
+                {meta("Lead source", c.lead_source ?? "—")}
+                {meta("Ask for a review", c.ask_for_review ? "Yes" : "No")}
+              </dl>
+            </div>
+          </header>
 
-              <Card className="p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-                    Properties ({properties.length})
-                  </h2>
-                </div>
-                <div className="space-y-2">
-                  {properties.map((p) => (
-                    <div key={p.id} className="rounded-xl border border-line p-3 text-sm">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="font-bold text-ink">
-                          {p.label}
-                          {p.is_primary ? (
-                            <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] text-accent">primary</span>
+          <div className="px-5 py-8 sm:px-8">
+            {/* Tabs */}
+            <ul role="tablist" className="mb-4 flex gap-6 border-b border-[#dadfe2]">
+              {(
+                [
+                  ["info", "Client information"],
+                  ["communication", "Communication"],
+                  ["media", "Files and media"],
+                ] as const
+              ).map(([key, label]) => (
+                <li key={key} role="presentation">
+                  <Link
+                    role="tab"
+                    aria-selected={tab === key}
+                    href={key === "info" ? base : `${base}?tab=${key}`}
+                    scroll={false}
+                    className={cn(
+                      "-mb-px block border-b-[3px] px-2 pb-2.5 pt-2 text-base font-semibold",
+                      tab === key ? "border-[#388523] text-[#032b3a]" : "border-transparent text-[#49646f] hover:text-[#032b3a]",
+                    )}
+                  >
+                    {label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+
+            <section role="tabpanel" className="space-y-6 pt-4">
+              {tab === "info" ? (
+                <>
+                  {/* Properties */}
+                  <section className={card}>
+                    <CardHeader
+                      title="Properties"
+                      action={
+                        <DialogButton title="New property" ariaLabel="Add property" className={iconButton} label={<Plus size={22} />}>
+                          <PropertyForm action={addProperty.bind(null, id)} />
+                        </DialogButton>
+                      }
+                    />
+                    {properties.length === 0 ? (
+                      <p className={cn("border-t border-[#dadfe2] px-4 py-4 text-sm", soft)}>No properties yet.</p>
+                    ) : null}
+                    {properties.map((p) => {
+                      const address = [p.address_line, p.street_2, p.city, p.county, p.postcode].filter(Boolean).join(", ");
+                      return (
+                        <div key={p.id} className="border-t border-[#dadfe2]">
+                          <div className="flex items-center justify-between gap-3 py-2 pl-4 pr-4">
+                            <h5 className={cn("min-w-0 text-sm font-bold", ink)}>
+                              {address}
+                              {p.country && p.country !== "United Kingdom" ? `, ${p.country}` : ""}
+                              {p.is_primary ? (
+                                <span className="ml-2 rounded-full bg-[#e7f0e5] px-2 py-0.5 text-[11px] font-semibold text-[#1a430f]">Primary</span>
+                              ) : null}
+                              {p.is_billing ? (
+                                <span className="ml-1.5 rounded-full bg-[#e5eefa] px-2 py-0.5 text-[11px] font-semibold text-[#173d7a]">Billing</span>
+                              ) : null}
+                            </h5>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <a href={mapLink(p)} target="_blank" rel="noreferrer" aria-label="View on map" className={ghostButton}>
+                                <MapPin size={20} />
+                              </a>
+                              <DialogButton title="Edit property" ariaLabel="Edit property" className={ghostButton} label={<Pencil size={19} />}>
+                                <PropertyForm
+                                  action={updateProperty.bind(null, id, p.id)}
+                                  defaults={p}
+                                  deleteAction={deleteProperty.bind(null, id, p.id)}
+                                />
+                              </DialogButton>
+                            </div>
+                          </div>
+                          {p.instructions || p.tax_rate ? (
+                            <dl className="grid grid-cols-1 gap-x-4 px-4 pb-3 md:grid-cols-2">
+                              {p.instructions ? (
+                                <div className="grid grid-cols-[138px_1fr] gap-2 py-2 text-sm">
+                                  <dt className={soft}>{p.label === "Other" || p.label === "Billing" ? "Address details" : `${p.label} Address Details`}</dt>
+                                  <dd className={cn("whitespace-pre-wrap", text)}>{p.instructions}</dd>
+                                </div>
+                              ) : null}
+                              {p.tax_rate ? (
+                                <div className="grid grid-cols-[138px_1fr] gap-2 py-2 text-sm">
+                                  <dt className={soft}>Tax rate</dt>
+                                  <dd className={text}>{p.tax_rate}</dd>
+                                </div>
+                              ) : null}
+                            </dl>
                           ) : null}
-                          {p.is_billing ? (
-                            <span className="ml-1 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] text-sky-900">billing</span>
-                          ) : null}
-                        </p>
-                        <div className="flex gap-2">
-                          <a
-                            href={mapLink(p)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-xs font-bold text-accent hover:underline"
-                            title="Open in map"
-                          >
-                            📍 Map
-                          </a>
-                          <form action={deleteProperty.bind(null, id, p.id)}>
-                            <button type="submit" className="text-xs font-bold text-rose-700 hover:underline">
-                              Remove
+                        </div>
+                      );
+                    })}
+                  </section>
+
+                  {/* Contacts */}
+                  {contacts.length === 0 ? (
+                    <Banner
+                      icon={<Contact size={22} />}
+                      title="Contacts"
+                      body="Add contacts to keep track of everyone you communicate with"
+                      action={
+                        <DialogButton
+                          title="Add contact"
+                          label="Add Contact"
+                          className="shrink-0 text-sm font-semibold text-[#388523] underline underline-offset-4"
+                        >
+                          <ContactForm action={addContact.bind(null, id)} />
+                        </DialogButton>
+                      }
+                    />
+                  ) : (
+                    <section className={card}>
+                      <CardHeader
+                        title="Contacts"
+                        action={
+                          <DialogButton title="Add contact" ariaLabel="Add contact" className={iconButton} label={<Plus size={22} />}>
+                            <ContactForm action={addContact.bind(null, id)} />
+                          </DialogButton>
+                        }
+                      />
+                      {contacts.map((ct) => (
+                        <div key={ct.id} className="flex items-center justify-between gap-3 border-t border-[#dadfe2] px-4 py-3">
+                          <div className="min-w-0 text-sm">
+                            <p className={cn("font-bold", ink)}>
+                              {ct.name}
+                              {ct.role ? <span className={cn("ml-2 font-normal", soft)}>{ct.role}</span> : null}
+                            </p>
+                            <p className={cn("[overflow-wrap:anywhere]", text)}>{[ct.phone, ct.email].filter(Boolean).join(" · ")}</p>
+                          </div>
+                          <form action={deleteContact.bind(null, id, ct.id)}>
+                            <button type="submit" aria-label={`Remove contact ${ct.name}`} className={ghostButton}>
+                              <Trash2 size={17} />
                             </button>
                           </form>
                         </div>
-                      </div>
-                      <p className="mt-1 text-ink-soft">
-                        {p.address_line}
-                        {p.street_2 ? `, ${p.street_2}` : ""}
-                        {p.city ? `, ${p.city}` : ""}
-                        {p.county ? `, ${p.county}` : ""} · {p.postcode}
-                        {p.country && p.country !== "United Kingdom" ? ` · ${p.country}` : ""}
-                      </p>
-                      {p.tax_rate ? (
-                        <p className="mt-0.5 text-xs text-ink-mute">Tax: {p.tax_rate}</p>
-                      ) : null}
-                      {p.instructions ? (
-                        <p className="mt-0.5 text-xs text-ink-mute">{p.instructions}</p>
-                      ) : null}
-                    </div>
-                  ))}
-                  {properties.length === 0 ? (
-                    <p className="text-sm text-ink-mute">No properties yet.</p>
-                  ) : null}
-                </div>
-                <div className="mt-3">
-                  <PropertyForm action={addProperty.bind(null, id)} />
-                </div>
-              </Card>
-
-              <Card className="p-5">
-                <h2 className="mb-1 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-                  Contacts ({contacts.length})
-                </h2>
-                <p className="mb-3 text-xs text-ink-mute">
-                  Add contacts to keep track of everyone you communicate with.
-                </p>
-                <div className="space-y-2">
-                  {contacts.map((ct) => (
-                    <div key={ct.id} className="flex items-center justify-between gap-2 rounded-xl border border-line p-3 text-sm">
-                      <div>
-                        <p className="font-bold text-ink">
-                          {ct.name}
-                          {ct.role ? <span className="ml-2 font-normal text-ink-mute">{ct.role}</span> : null}
-                          {ct.is_primary ? (
-                            <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] text-accent">primary</span>
-                          ) : null}
-                        </p>
-                        <p className="text-xs text-ink-soft">
-                          {[ct.phone, ct.email].filter(Boolean).join(" · ")}
-                        </p>
-                      </div>
-                      <form action={deleteContact.bind(null, id, ct.id)}>
-                        <button type="submit" className="text-xs font-bold text-rose-700 hover:underline">
-                          Remove
-                        </button>
-                      </form>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-3">
-                  <ContactForm action={addContact.bind(null, id)} />
-                </div>
-              </Card>
-
-              <Card className="p-5">
-                <h2 className="mb-3 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-                  Work overview
-                </h2>
-                <div className="mb-1 flex flex-wrap gap-1.5">
-                  {(["active", "all", "archived"] as const).map((s) => (
-                    <Link
-                      key={s}
-                      href={`/clientes/${id}${qs({ type: typeKey, scope: s })}`}
-                      className={
-                        scope === s
-                          ? "rounded-full bg-ink px-3 py-1.5 text-xs font-bold text-white"
-                          : "rounded-full border border-line bg-white px-3 py-1.5 text-xs font-bold text-ink-soft hover:text-ink"
-                      }
-                    >
-                      {s === "active" ? "Status · Active" : s === "all" ? "All" : "Archived"}
-                    </Link>
-                  ))}
-                </div>
-                <div className="mb-3 flex flex-wrap gap-1.5">
-                  {TYPE_TABS.map((t) => (
-                    <Link
-                      key={t.key}
-                      href={`/clientes/${id}${qs({ type: t.key, scope })}`}
-                      className={
-                        typeKey === t.key
-                          ? "rounded-full bg-accent px-3 py-1.5 text-xs font-bold text-white"
-                          : "rounded-full border border-line bg-white px-3 py-1.5 text-xs font-bold text-ink-soft hover:text-ink"
-                      }
-                    >
-                      {t.label}
-                    </Link>
-                  ))}
-                </div>
-                {work.items.length === 0 && work.pendingModules.length === 0 ? (
-                  <EmptyState>Nothing here for this filter.</EmptyState>
-                ) : null}
-                <div className="overflow-x-auto">
-                  <table className="w-full fit-table text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-line text-xs uppercase tracking-wide text-ink-mute">
-                        <th className="py-2 pr-3 font-bold">Item</th>
-                        <th className="py-2 pr-3 font-bold">Date</th>
-                        <th className="py-2 pr-3 font-bold">Status</th>
-                        <th className="py-2 font-bold">Detail</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {work.items.map((w) => (
-                        <tr key={w.kind + w.id} className="border-b border-line last:border-0">
-                          <td className="py-2.5 pr-3 font-bold text-ink">
-                            <Link
-                              href={
-                                w.kind === "quote"
-                                  ? `/cotacoes/${w.id}`
-                                  : w.kind === "job"
-                                    ? `/servicos/${w.id}`
-                                    : w.kind === "invoice"
-                                      ? `/faturas/${w.id}`
-                                      : `/solicitacoes/${w.id}`
-                              }
-                              className="hover:underline"
-                            >
-                              {w.kind === "request"
-                                ? "Request "
-                                : w.kind === "quote"
-                                  ? "Quote "
-                                  : w.kind === "job"
-                                    ? "Job "
-                                    : "Invoice "}
-                              {/* "JOB-0004" → "0004": the word before already says what it is. */}
-                              {w.ref.replace(/^[A-Z]+-/i, "")}
-                            </Link>
-                          </td>
-                          <td className="py-2.5 pr-3 text-[13px] text-ink-soft">
-                            {formatDateLondon(w.date)}
-                          </td>
-                          <td className="py-2.5 pr-3">
-                            <Badge tone={w.status}>{w.statusLabel}</Badge>
-                          </td>
-                          <td className="py-2.5 text-[13px] text-ink-soft">{w.detail}</td>
-                        </tr>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-                {work.pendingModules.length > 0
-                  ? work.pendingModules.map((m) => (
-                      <p key={m} className="mt-2 rounded-xl bg-cream px-3 py-2 text-[13px] text-ink-soft">
-                        {m[0].toUpperCase() + m.slice(1)}s will appear here when the module lands.
-                      </p>
-                    ))
-                  : null}
-              </Card>
+                    </section>
+                  )}
 
-              <Card className="p-5">
-                <h2 className="mb-2 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-                  Billing
-                </h2>
-                {financials.invoicesReady ? (
-                  <div className="flex gap-6 text-sm">
-                    <p>Total invoiced: <strong>{formatGBP(financials.lifetimePence)}</strong></p>
-                    <p>Balance: <strong>{formatGBP(financials.balancePence)}</strong></p>
-                  </div>
-                ) : (
-                  <EmptyState>
-                    Bill this client to see billing history. Invoices arrive with the billing module.
-                  </EmptyState>
-                )}
-                <h2 className="mb-2 mt-5 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-                  Payment methods
-                </h2>
-                <p className="text-sm text-ink-mute">
-                  No payment methods yet. Tokenized methods (Stripe) arrive with the payments phase — card data is never stored here.
-                </p>
-              </Card>
-
-              <Card className="p-5" >
-                <h2 id="schedule" className="mb-1 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-                  Client schedule ({appointments.length})
-                </h2>
-                <p className="mb-3 text-xs text-ink-mute">
-                  Scheduled client tasks and events appear here.
-                </p>
-                <div className="space-y-2">
-                  {appointments.map((a) => (
-                    <div key={a.id} className="flex items-center justify-between gap-2 rounded-xl border border-line p-3 text-sm">
-                      <div>
-                        <p className="font-bold text-ink">
-                          {a.title}
-                          <span className="ml-2 text-xs font-normal text-ink-mute">
-                            {a.kind.replace("_", " ")} · {a.status}
-                          </span>
-                        </p>
-                        <p className="text-xs text-ink-soft">
-                          <span suppressHydrationWarning>
-                            {new Date(a.starts_at).toLocaleString("en-GB", { timeZone: "Europe/London" })}
-                          </span>
-                          {a.request_number ? ` · ${a.request_number}` : ""}
-                        </p>
-                      </div>
-                      {a.status === "scheduled" ? (
-                        <form action={setAppointmentStatus.bind(null, id, a.id, "done")}>
-                          <button type="submit" className="text-xs font-bold text-accent hover:underline">
-                            Mark done
-                          </button>
-                        </form>
-                      ) : null}
+                  {/* Work overview */}
+                  <section className={card}>
+                    <CardHeader
+                      title="Work overview"
+                      action={<MenuButton ariaLabel="Add a new work item" className={iconButton} label={<Plus size={22} />} items={createItems} />}
+                    />
+                    <div className="flex flex-wrap gap-2 px-4 pb-4">
+                      <ChipSelect
+                        label="Status"
+                        value={scope === "all" ? "All" : "Active"}
+                        active
+                        options={[
+                          { label: "Active", href: href({ scope: undefined }), selected: scope === "active" },
+                          { label: "All", href: href({ scope: "all" }), selected: scope === "all" },
+                        ]}
+                      />
+                      {(["request", "quote", "job", "invoice"] as const).map((k) => {
+                        const I = KIND_ICON[k];
+                        const on = typeKey === k;
+                        return (
+                          <Link
+                            key={k}
+                            href={href({ type: on ? undefined : k })}
+                            scroll={false}
+                            className={cn(
+                              "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm",
+                              ink,
+                              on ? "border-transparent bg-[#dcdad5]" : "border-[#dadfe2] bg-white hover:bg-[#f4f6f6]",
+                            )}
+                          >
+                            <I.icon size={20} className={I.tone} />
+                            {I.label}
+                          </Link>
+                        );
+                      })}
                     </div>
-                  ))}
-                  {appointments.length === 0 ? (
-                    <p className="text-sm text-ink-mute">Nothing scheduled.</p>
-                  ) : null}
-                </div>
-                <div className="mt-3">
-                  <AppointmentForm action={addAppointment.bind(null, id)} />
-                </div>
-              </Card>
-            </div>
-          ) : null}
-
-          {tab === "communication" ? (
-            <div className="space-y-4">
-              <MessageForm action={logMessage.bind(null, id)} />
-              <Card className="p-5">
-                <h2 className="mb-3 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-                  History ({comms.length})
-                </h2>
-                <div className="space-y-3">
-                  {comms.map((m) => (
-                    <article key={m.id} className="rounded-xl border border-line p-3">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <Badge tone={m.channel === "email" ? "sent" : "review"}>{m.channel}</Badge>
-                        <Badge tone={m.status === "opened" ? "done" : "draft"}>
-                          {m.status}
-                          {m.opened_at ? ` · opened ${formatDateLondon(m.opened_at)}` : ""}
-                        </Badge>
-                        <span className="ml-auto text-ink-mute">
-                          {formatDateLondon(m.created_at)}
-                        </span>
-                      </div>
-                      {m.subject ? (
-                        <p className="mt-2 text-sm font-bold text-ink">{m.subject}</p>
-                      ) : null}
-                      <p className="mt-1 whitespace-pre-wrap text-sm text-ink-soft">{m.body}</p>
-                      <p className="mt-1 text-xs text-ink-mute">
-                        To: {c.email}
-                        {m.request_id ? (
-                          <>
-                            {" · "}
-                            <Link href={`/solicitacoes/${m.request_id}`} className="font-bold text-accent hover:underline">
-                              View request
-                            </Link>
-                          </>
-                        ) : null}
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[640px] text-sm">
+                        <thead>
+                          <tr className="border-y border-[#dadfe2]">
+                            <th className={cn(th, "w-1/4")}>Item</th>
+                            <th className={cn(th, "w-1/4")}>Date</th>
+                            <th className={cn(th, "w-1/4")}>Status</th>
+                            <th className={cn(th, "w-1/4 text-right")}>Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {work.items.map((w) => {
+                            const I = KIND_ICON[w.kind];
+                            return (
+                              <ClickableRow key={w.kind + w.id} href={`${KIND_HREF[w.kind]}/${w.id}`} className="border-[#dadfe2]">
+                                <td className={td}>
+                                  <div className="flex items-start gap-2">
+                                    <I.icon size={22} className={cn("mt-0.5 shrink-0", I.tone)} />
+                                    <div className="min-w-0">
+                                      <Link href={`${KIND_HREF[w.kind]}/${w.id}`} className={cn("font-bold hover:underline", text)}>
+                                        {KIND_WORD[w.kind]} {shortRef(w.ref)}
+                                      </Link>
+                                      {w.detail ? <p className={cn("line-clamp-1", soft)}>{w.detail}</p> : null}
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className={td}>
+                                  <p className={soft}>{w.dateLabel}</p>
+                                  <p className={text}>{fmtLong(w.date)}</p>
+                                </td>
+                                <td className={td}>
+                                  <StatusPill status={w.status} label={w.statusLabel} />
+                                </td>
+                                <td className={cn(td, "text-right")}>
+                                  {w.total !== null ? <p className={soft}>Total {formatGBP(w.total)}</p> : null}
+                                  {w.balance !== null ? <p className={text}>Balance {formatGBP(w.balance)}</p> : null}
+                                </td>
+                              </ClickableRow>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    {work.items.length === 0 ? (
+                      <p className={cn("px-4 py-5 text-sm", soft)}>
+                        {scope === "active" ? "No active work for this client." : "No work for this client yet."}
                       </p>
-                    </article>
-                  ))}
-                  {comms.length === 0 ? (
-                    <EmptyState>No messages yet.</EmptyState>
-                  ) : null}
-                </div>
-              </Card>
-            </div>
-          ) : null}
+                    ) : null}
+                  </section>
 
-          {tab === "files" ? (
-            <Card className="p-5">
-              <h2 className="mb-3 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-                All files ({filesDate.total} results)
-              </h2>
-              <FileUploadForm action={uploadClientFile.bind(null, id)} />
-              <div className="mb-3 mt-4 flex flex-wrap gap-1.5">
-                {(["all", "request", "manual"] as const).map((s) => (
-                  <Link
-                    key={s}
-                    href={`/clientes/${id}${qs({ type: typeKey, scope, fsrc: s, fkind })}`}
-                    className={fsrc === s ? "rounded-full bg-ink px-3 py-1.5 text-xs font-bold text-white" : "rounded-full border border-line bg-white px-3 py-1.5 text-xs font-bold text-ink-soft hover:text-ink"}
-                  >
-                    {s === "all" ? "Source · All" : s === "request" ? "Request" : "Manual"}
-                  </Link>
-                ))}
-                {(["all", "images", "documents"] as const).map((k) => (
-                  <Link
-                    key={k}
-                    href={`/clientes/${id}${qs({ type: typeKey, scope, fsrc, fkind: k, page: "1" })}`}
-                    className={fkind === k ? "rounded-full bg-accent px-3 py-1.5 text-xs font-bold text-white" : "rounded-full border border-line bg-white px-3 py-1.5 text-xs font-bold text-ink-soft hover:text-ink"}
-                  >
-                    {k === "all" ? "Type · All" : k === "images" ? "Images" : "Documents"}
-                  </Link>
-                ))}
-              </div>
-              {filesDate.files.length === 0 ? (
-                <EmptyState>No files for this filter.</EmptyState>
-              ) : (
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                  {filesDate.files.map((f) => (
-                    <a key={f.source + f.id} href={f.url} target="_blank" rel="noreferrer" title={`${f.file_name} · via ${f.source}`}>
-                      {f.mime_type.startsWith("image/") ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={f.url} alt={f.file_name} loading="lazy" className="aspect-square w-full rounded-lg border border-line object-cover" />
-                      ) : (
-                        <span className="grid aspect-square w-full place-items-center rounded-lg border border-line bg-cream text-2xl" role="img" aria-label={f.file_name}>
-                          📄
-                        </span>
+                  {/* Billing */}
+                  <section className={card}>
+                    <CardHeader
+                      title="Billing"
+                      id="client-billing"
+                      action={
+                        <MenuButton
+                          ariaLabel="Add billing item"
+                          className={iconButton}
+                          label={<Plus size={22} />}
+                          items={[
+                            { label: "Collect payment", icon: <Wallet size={18} />, href: `/pagamentos/novo?clientId=${id}` },
+                            { label: "Invoice", icon: <ReceiptText size={18} className="text-[#2b5bb5]" />, href: `/faturas/novo?clientId=${id}` },
+                          ]}
+                        />
+                      }
+                    />
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[640px] text-sm">
+                        <thead>
+                          <tr className="border-y border-[#dadfe2]">
+                            <th className={cn(th, "w-1/4")}>Item</th>
+                            <th className={cn(th, "w-1/4")}>Applied to</th>
+                            <th className={cn(th, "w-1/4")}>Date</th>
+                            <th className={cn(th, "w-1/4 text-right")}>Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {billing.map((b) => (
+                            <ClickableRow key={b.kind + b.id} href={b.href} className="border-[#dadfe2]">
+                              <td className={td}>
+                                <Link href={b.href} className={cn("inline-flex items-center gap-2 font-bold hover:underline", text)}>
+                                  {b.kind === "invoice" ? (
+                                    <ReceiptText size={20} className="text-[#2b5bb5]" />
+                                  ) : (
+                                    <Wallet size={20} className="text-[#388523]" />
+                                  )}
+                                  {b.label}
+                                </Link>
+                              </td>
+                              <td className={cn(td, text)}>{b.appliedTo}</td>
+                              <td className={cn(td, text)}>{fmtNum(b.date)}</td>
+                              <td className={cn(td, "text-right", text)}>
+                                {b.amount < 0 ? `-${formatGBP(-b.amount)}` : formatGBP(b.amount)}
+                              </td>
+                            </ClickableRow>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="border-t border-[#dadfe2]">
+                            <td colSpan={4} className="px-4 py-3">
+                              <div className={cn("flex justify-between text-sm font-bold", text)}>
+                                <span>Current balance</span>
+                                <span>{formatGBP(financials.balancePence)}</span>
+                              </div>
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                    {billing.length === 0 ? (
+                      <p className={cn("border-t border-[#dadfe2] px-4 py-4 text-sm", soft)}>
+                        Bill this client to see billing history here.
+                      </p>
+                    ) : null}
+                  </section>
+
+                  <Banner
+                    icon={<CreditCard size={22} />}
+                    title="Payment methods"
+                    body="Once a payment method is requested or added it can be used to automate payment collection"
+                  />
+
+                  {/* Client schedule */}
+                  <section className={card}>
+                    <CardHeader
+                      title="Client schedule"
+                      action={
+                        <MenuButton
+                          ariaLabel="Add scheduled item"
+                          className={iconButton}
+                          label={<Plus size={22} />}
+                          items={[
+                            { label: "Request", icon: <Inbox size={18} className="text-[#b25d0a]" />, href: "/solicitacoes/novo" },
+                            {
+                              label: "Appointment",
+                              icon: <CalendarDays size={18} className="text-[#6a4fb5]" />,
+                              dialog: { title: "New appointment", content: <AppointmentForm action={addAppointment.bind(null, id)} /> },
+                            },
+                          ]}
+                        />
+                      }
+                    />
+                    <div className="flex flex-wrap gap-2 px-4 pb-4">
+                      <ChipSelect
+                        label="Type"
+                        value={stype ? { assessment: "Assessment", task: "Task", event: "Events", visit: "Visits", reminder: "Reminders" }[stype] : "All"}
+                        active
+                        options={(
+                          [
+                            [null, "All"],
+                            ["assessment", "Assessment"],
+                            ["task", "Task"],
+                            ["event", "Events"],
+                            ["visit", "Visits"],
+                            ["reminder", "Reminders"],
+                          ] as const
+                        ).map(([v, l]) => ({ label: l, href: href({ stype: v ?? undefined }), selected: stype === v }))}
+                      />
+                      <ChipSelect
+                        label="Status"
+                        value={sstatus ? { scheduled: "Upcoming", overdue: "Overdue", done: "Completed", cancelled: "Cancelled" }[sstatus] : "All"}
+                        active
+                        options={(
+                          [
+                            [null, "All"],
+                            ["scheduled", "Upcoming"],
+                            ["overdue", "Overdue"],
+                            ["done", "Completed"],
+                            ["cancelled", "Cancelled"],
+                          ] as const
+                        ).map(([v, l]) => ({ label: l, href: href({ sstatus: v ?? undefined }), selected: sstatus === v }))}
+                      />
+                    </div>
+                    {(() => {
+                      const rows = schedule.filter((r) => (!stype || r.kind === stype) && (!sstatus || r.status === sstatus));
+                      if (rows.length === 0)
+                        return <p className={cn("border-t border-[#dadfe2] px-4 py-4 text-sm", soft)}>Nothing scheduled for this client.</p>;
+                      return (
+                        <div className="overflow-x-auto">
+                          <table className="w-full min-w-[640px] text-sm">
+                            <thead>
+                              <tr className="border-y border-[#dadfe2]">
+                                <th className={cn(th, "w-[25%]")}>Schedule</th>
+                                <th className={cn(th, "w-[42%]")}>Title</th>
+                                <th className={cn(th, "w-[25%]")}>Assigned</th>
+                                <th className={cn(th, "w-[8%]")} aria-label="Actions" />
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {rows.map((r) => {
+                                const I = SCHEDULE_ICON[r.kind];
+                                const statusText =
+                                  r.status === "done" ? "Completed" : r.status === "overdue" ? "Overdue" : r.status === "cancelled" ? "Cancelled" : "Upcoming";
+                                const cells = (
+                                  <>
+                                    <td className={td}>
+                                      <div className="flex items-center gap-2">
+                                        <I.icon size={22} className={cn("shrink-0", I.tone)} />
+                                        <div>
+                                          <p className={cn("font-bold", text)}>
+                                            {r.date ? fmtNum(r.date) : "Unscheduled"}
+                                            {r.time ? `, ${fmtTime(r.time)}` : ""}
+                                          </p>
+                                          <p className={r.status === "overdue" ? "text-[#b3261e]" : soft}>{statusText}</p>
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td className={td}>
+                                      <p className={text}>{r.title}</p>
+                                      {r.subtitle ? <p className={cn("line-clamp-1", soft)}>{r.subtitle}</p> : null}
+                                    </td>
+                                    <td className={td}>
+                                      {r.assigned.length ? (
+                                        <div className="flex items-center gap-2">
+                                          <div className="flex -space-x-1.5">
+                                            {r.assigned.slice(0, 4).map((n) => (
+                                              <span
+                                                key={n}
+                                                title={n}
+                                                className="grid h-6 w-6 place-items-center rounded-full border border-white bg-[#233d48] text-[10px] font-bold text-white"
+                                              >
+                                                {initials(n)}
+                                              </span>
+                                            ))}
+                                          </div>
+                                          {r.assigned.length === 1 ? <span className={text}>{r.assigned[0]}</span> : null}
+                                        </div>
+                                      ) : (
+                                        <span className={soft}>—</span>
+                                      )}
+                                    </td>
+                                    <td className={cn(td, "text-right")}>
+                                      {r.source === "appointment" ? (
+                                        <ActionMenu
+                                          actions={
+                                            r.status === "done"
+                                              ? [{ label: "Mark as incomplete", action: setAppointmentStatus.bind(null, id, r.id, "scheduled") }]
+                                              : [
+                                                  { label: "Mark as complete", action: setAppointmentStatus.bind(null, id, r.id, "done") },
+                                                  { label: "Cancel", action: setAppointmentStatus.bind(null, id, r.id, "cancelled") },
+                                                ]
+                                          }
+                                        />
+                                      ) : null}
+                                    </td>
+                                  </>
+                                );
+                                const rowCls = r.status === "done" ? "bg-[#eef1f2]" : "";
+                                return r.href ? (
+                                  <ClickableRow key={r.source + r.id} href={r.href} className={cn("border-[#dadfe2]", rowCls)}>
+                                    {cells}
+                                  </ClickableRow>
+                                ) : (
+                                  <tr key={r.source + r.id} className={cn("border-b border-[#dadfe2] last:border-0", rowCls)}>
+                                    {cells}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    })()}
+                  </section>
+
+                  {/* Recent pricing */}
+                  {pricing.length ? (
+                    <section className={card}>
+                      <div className="px-4 py-4">
+                        <h3 className={h3}>Recent pricing</h3>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[560px] text-sm">
+                          <thead>
+                            <tr className="border-y border-[#dadfe2]">
+                              <th className={cn(th, "w-1/3")}>Line item</th>
+                              <th className={cn(th, "w-1/3")}>Quoted</th>
+                              <th className={cn(th, "w-1/3")}>Job</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pricing.map((p) => (
+                              <tr key={p.name} className="border-b border-[#dadfe2] last:border-0">
+                                <td className={cn(td, "font-bold", text)}>{p.name}</td>
+                                {(
+                                  [
+                                    [p.quoted, p.quotedOn],
+                                    [p.job, p.jobOn],
+                                  ] as const
+                                ).map(([v, d], i) => (
+                                  <td key={i} className={td}>
+                                    {v !== null && d ? (
+                                      <>
+                                        <p className={text}>{formatGBP(v)}</p>
+                                        <p className={soft}>{fmtLong(d)}</p>
+                                      </>
+                                    ) : (
+                                      <span className={soft}>—</span>
+                                    )}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  ) : null}
+                </>
+              ) : null}
+
+              {tab === "communication" ? (
+                <CommunicationList
+                  companyName={companyName}
+                  rows={comms.map((m): CommRow => {
+                    const isEmail = m.channel === "email";
+                    const address = isEmail ? c.email : c.phone_mobile || c.phone;
+                    const doc = m.invoice_id ? "Invoice" : m.quote_id ? "Quote" : m.job_id ? "Job" : null;
+                    return {
+                      id: m.id,
+                      channel: m.channel,
+                      to: `${c.first_name} ${c.last_name}, ${address}`,
+                      toAddress: address,
+                      date: fmtShort(m.sent_at ?? m.created_at),
+                      sentOn: fmtStamp(m.sent_at ?? m.created_at),
+                      subject: m.subject,
+                      // Drop the email header line (company name) so the text starts at the message.
+                      text: htmlToText(m.body).replace(new RegExp(`^${companyName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`), ""),
+                      status: m.status,
+                      dialogTitle:
+                        m.status === "logged"
+                          ? "Message logged"
+                          : doc
+                            ? `${doc} ${isEmail ? "email" : "text"} sent`
+                            : isEmail
+                              ? "Email sent"
+                              : "Text message sent",
+                      link: m.invoice_id
+                        ? { href: `/faturas/${m.invoice_id}`, label: "View invoice" }
+                        : m.quote_id
+                          ? { href: `/cotacoes/${m.quote_id}`, label: "View quote" }
+                          : m.job_id
+                            ? { href: `/servicos/${m.job_id}`, label: "View job" }
+                            : m.request_id
+                              ? { href: `/solicitacoes/${m.request_id}`, label: "View request" }
+                              : null,
+                    };
+                  })}
+                />
+              ) : null}
+
+              {tab === "media" ? (
+                <div>
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <h3 className={cn("flex items-baseline gap-2", h3)}>
+                      All files <span className={cn("text-sm font-normal", soft)}>({files.total} results)</span>
+                    </h3>
+                    <DialogButton title="Upload file" ariaLabel="Upload file" className={iconButton} label={<Upload size={20} />}>
+                      <FileUploadForm action={uploadClientFile.bind(null, id)} />
+                    </DialogButton>
+                  </div>
+                  <div className="mb-4 flex flex-wrap items-center gap-2">
+                    <form method="get" action={base} className="relative w-full sm:w-[260px]">
+                      {Object.entries(sp)
+                        .filter(([k, v]) => v && k !== "q" && k !== "page")
+                        .map(([k, v]) => (
+                          <input key={k} type="hidden" name={k} value={v} />
+                        ))}
+                      <Search size={20} className={cn("pointer-events-none absolute left-4 top-1/2 -translate-y-1/2", soft)} />
+                      <input
+                        type="search"
+                        name="q"
+                        defaultValue={fq}
+                        placeholder="Search files"
+                        aria-label="Search files"
+                        className="h-12 w-full rounded-lg border border-[#dadfe2] bg-white pl-12 pr-3 text-sm text-[#032b3a] outline-none placeholder:text-[#49646f] focus:border-[#388523]"
+                      />
+                    </form>
+                    <ChipMulti
+                      label="Source"
+                      heading="Select sources"
+                      allHref={href({ src: "client,request", page: undefined })}
+                      clearHref={href({ src: undefined, page: undefined })}
+                      options={[
+                        { value: "client", label: "Client", icon: <UserRound size={20} className={text} /> },
+                        { value: "request", label: "Requests", icon: <Inbox size={20} className="text-[#b25d0a]" /> },
+                      ].map((o) => ({
+                        ...o,
+                        selected: (fsrc as string[]).includes(o.value),
+                        href: href({ src: toggle(fsrc, o.value), page: undefined }),
+                      }))}
+                    />
+                    <ChipMulti
+                      label="File type"
+                      heading="Select file types"
+                      allHref={href({ ftype: "images,documents", page: undefined })}
+                      clearHref={href({ ftype: undefined, page: undefined })}
+                      options={[
+                        { value: "images", label: "Images" },
+                        { value: "documents", label: "Documents" },
+                      ].map((o) => ({
+                        ...o,
+                        selected: (fkinds as string[]).includes(o.value),
+                        href: href({ ftype: toggle(fkinds, o.value), page: undefined }),
+                      }))}
+                    />
+                    <ChipSelect
+                      label="Date"
+                      value={fdate === "7" ? "Last 7 days" : fdate === "30" ? "Last 30 days" : fdate === "365" ? "Last 12 months" : "All"}
+                      active
+                      options={(
+                        [
+                          [null, "All"],
+                          ["7", "Last 7 days"],
+                          ["30", "Last 30 days"],
+                          ["365", "Last 12 months"],
+                        ] as const
+                      ).map(([v, l]) => ({ label: l, href: href({ date: v ?? undefined, page: undefined }), selected: fdate === v }))}
+                    />
+                  </div>
+
+                  {files.files.length === 0 ? (
+                    <div className={cn("rounded-lg border-2 border-dashed border-[#dadfe2] px-4 py-12 text-center text-sm", soft)}>
+                      {fq || fsrc.length || fkinds.length || fdate ? "No files match these filters." : "No files for this client yet."}
+                    </div>
+                  ) : (
+                    <MediaGallery
+                      clientName={`${c.first_name} ${c.last_name}`}
+                      files={files.files.map(
+                        (f): MediaFile => ({
+                          id: f.id,
+                          name: f.file_name,
+                          url: f.url,
+                          isImage: f.mime_type.startsWith("image/"),
+                          day: fmtNum(f.created_at),
+                          added: `${fmtNum(f.created_at)}, ${fmtStamp(f.created_at).split(", ").pop()}`,
+                          source:
+                            f.source === "request"
+                              ? { label: `Request ${shortRef(f.source_ref ?? "")}`, href: `/solicitacoes/${f.source_id}` }
+                              : { label: "Client", href: null },
+                          remove: f.source === "manual" ? deleteClientFile.bind(null, id, f.id) : null,
+                        }),
                       )}
-                    </a>
-                  ))}
+                    />
+                  )}
+
+                  <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#dadfe2] px-4 py-2">
+                    <p className={cn("text-sm", text)}>
+                      Showing {files.total === 0 ? 0 : (filePage - 1) * perPage + 1} - {Math.min(filePage * perPage, files.total)} of{" "}
+                      {files.total} items
+                    </p>
+                    <div className="flex items-center gap-3">
+                      <LinkSelect
+                        ariaLabel={`Items per page, currently ${perPage}`}
+                        value={String(perPage)}
+                        options={["50", "75", "100"].map((v) => ({ value: v, href: href({ per: v === "50" ? undefined : v, page: undefined }) }))}
+                      />
+                      <span className={cn("text-sm", text)}>per page</span>
+                      {(
+                        [
+                          ["Previous page", filePage > 1, filePage - 1, ChevronLeft],
+                          ["Next page", filePage * perPage < files.total, filePage + 1, ChevronRight],
+                        ] as const
+                      ).map(([label, enabled, target, Icon]) =>
+                        enabled ? (
+                          <Link
+                            key={label}
+                            href={href({ page: target === 1 ? undefined : String(target) })}
+                            scroll={false}
+                            aria-label={label}
+                            className="grid h-10 w-10 place-items-center rounded-lg border border-[#dadfe2] bg-white text-[#233d48] hover:bg-[#f4f6f6]"
+                          >
+                            <Icon size={20} />
+                          </Link>
+                        ) : (
+                          <span
+                            key={label}
+                            aria-label={label}
+                            aria-disabled
+                            className="grid h-10 w-10 place-items-center rounded-lg border border-[#ededed] bg-[#ededed] text-[#949494]"
+                          >
+                            <Icon size={20} />
+                          </span>
+                        ),
+                      )}
+                    </div>
+                  </div>
                 </div>
-              )}
-              <div className="mt-3 flex items-center justify-between text-xs text-ink-mute">
-                <span>
-                  Showing {filesDate.total === 0 ? 0 : (filePage - 1) * PER_PAGE + 1}–
-                  {Math.min(filePage * PER_PAGE, filesDate.total)} of {filesDate.total} items
-                </span>
-                <span className="flex gap-1">
-                  {filePage > 1 ? (
-                    <Link href={`/clientes/${id}${qs({ type: typeKey, scope, fsrc, fkind, page: String(filePage - 1) })}`} className="rounded-lg border border-line px-2 py-1 font-bold text-ink">
-                      ← Prev
-                    </Link>
-                  ) : null}
-                  {filePage * PER_PAGE < filesDate.total ? (
-                    <Link href={`/clientes/${id}${qs({ type: typeKey, scope, fsrc, fkind, page: String(filePage + 1) })}`} className="rounded-lg border border-line px-2 py-1 font-bold text-ink">
-                      Next →
-                    </Link>
-                  ) : null}
-                </span>
-              </div>
-            </Card>
-          ) : null}
+              ) : null}
+            </section>
+          </div>
         </div>
 
-        {/* Sidebar */}
-        <aside className="space-y-4">
-          <Card className="p-4">
-            <h2 className="mb-2 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-              Overview
-            </h2>
-            <p className="text-xs text-ink-mute">Lifetime value</p>
-            <p className="text-xl font-extrabold text-ink">
-              {formatGBP(financials.lifetimePence)}
-            </p>
-            <p className="mt-2 text-xs text-ink-mute">Current balance</p>
-            <p className="text-xl font-extrabold text-ink">
-              {formatGBP(financials.balancePence)}
-            </p>
-            {!financials.invoicesReady ? (
-              <p className="mt-2 text-[11px] text-ink-mute">
-                Live rule — updates when the Invoices module lands.
-              </p>
-            ) : null}
-          </Card>
+        {/* ---------------------------------------------------------- panel */}
+        <aside className="space-y-4 border-t border-[#dadfe2] px-5 py-6 sm:px-8 xl:border-l xl:border-t-0">
+          <article className={cn(card, "space-y-4 p-4")}>
+            <p className={cn("text-base font-bold", ink)}>Overview</p>
+            <div>
+              <p className={cn("text-2xl font-bold", ink)}>{formatGBP(financials.lifetimePence)}</p>
+              <p className={cn("text-xs", soft)}>Lifetime value</p>
+            </div>
+            <div>
+              <Link href={`${base}#client-billing`} aria-label="Go to billing table" className={cn("text-2xl font-bold hover:underline", ink)}>
+                {formatGBP(financials.balancePence)}
+              </Link>
+              <p className={cn("text-xs", soft)}>Current balance</p>
+            </div>
+          </article>
 
-          <Card className="p-4">
-            <h2 className="mb-2 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-              Tags
-            </h2>
-            <div className="flex flex-wrap gap-1.5">
-              {tags.map((t) => (
-                <span key={t.id} className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-1 text-xs font-bold text-ink">
-                  {t.name}
-                  <form action={removeTag.bind(null, id, t.id)} className="inline">
-                    <button type="submit" aria-label={`Remove tag ${t.name}`} className="text-ink-mute hover:text-rose-700">
-                      ✕
-                    </button>
-                  </form>
-                </span>
-              ))}
-              {tags.length === 0 ? (
-                <span className="text-xs text-ink-mute">No tags yet.</span>
-              ) : null}
+          <TagsCard
+            addTag={addTag.bind(null, id)}
+            tags={tags.map((t) => ({ ...t, remove: removeTag.bind(null, id, t.id) }))}
+          />
+
+          <section className={card}>
+            <div className="flex items-start justify-between gap-2 p-4 pb-2">
+              <div>
+                <h3 className={h3}>Last communication</h3>
+                {lastComm ? <p className={cn("text-xs", soft)}>{fmtStamp(lastComm.sent_at ?? lastComm.created_at)}</p> : null}
+              </div>
+              <Link href={`${base}?tab=communication`} aria-label="View all communications for this client" className={ghostButton}>
+                <ChevronRight size={22} />
+              </Link>
             </div>
-            <div className="mt-2">
-              <TagForm action={addTag.bind(null, id)} />
+            <div className="px-4 pb-4 text-sm">
+              {lastComm ? (
+                <p className={text}>
+                  <span className="line-clamp-2">{lastComm.subject || htmlToText(lastComm.body)}</span>
+                  <Link href={`${base}?tab=communication`} className="font-semibold text-[#388523] hover:underline">
+                    Read more…
+                  </Link>
+                </p>
+              ) : (
+                <p className={soft}>No communications yet.</p>
+              )}
             </div>
-          </Card>
+          </section>
 
           {referrals.length ? (
-            <Card className="p-4">
-              <h2 className="mb-2 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-                Referrals
-              </h2>
-              <ul className="space-y-2">
+            <section className={card}>
+              <div className="p-4 pb-2">
+                <h3 className={h3}>Referrals</h3>
+              </div>
+              <ul className="space-y-2 px-4 pb-4">
                 {referrals.map((r) => (
-                  <li key={r.id} className="rounded-xl bg-cream p-2.5 text-sm">
-                    <p className="font-bold text-ink">{r.name}</p>
-                    <p className="text-ink [overflow-wrap:anywhere]">{r.contact}</p>
-                    {r.note ? <p className="mt-1 whitespace-pre-wrap text-ink-soft">{r.note}</p> : null}
-                    <p className="mt-1 text-[11px] text-ink-mute">{formatDateLondon(r.created_at)}</p>
+                  <li key={r.id} className="rounded-lg bg-[#f9f8f6] p-3 text-sm">
+                    <p className={cn("font-bold", ink)}>{r.name}</p>
+                    <p className={cn("[overflow-wrap:anywhere]", text)}>{r.contact}</p>
+                    {r.note ? <p className={cn("mt-1 whitespace-pre-wrap", soft)}>{r.note}</p> : null}
+                    <p className={cn("mt-1 text-[11px]", soft)}>{fmtLong(r.created_at)}</p>
                   </li>
                 ))}
               </ul>
-            </Card>
+            </section>
           ) : null}
 
-          <Card className="p-4">
-            <h2 className="mb-2 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-              Last communication
-            </h2>
-            {lastComm ? (
-              <Link href={`/clientes/${id}?tab=communication`} className="block">
-                <p className="text-xs text-ink-mute">
-                  {formatDateLondon(lastComm.created_at)} · {lastComm.channel}
-                </p>
-                <p className="mt-1 line-clamp-3 text-sm text-ink">
-                  {lastComm.subject ? `${lastComm.subject} — ` : ""}{lastComm.body}
-                </p>
-              </Link>
-            ) : (
-              <p className="text-sm text-ink-mute">No messages yet.</p>
-            )}
-          </Card>
-
-          <Card className="p-4">
-            <h2 className="mb-2 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">
-              Notes · internal
-            </h2>
-            <NoteForm action={addNote.bind(null, id)} />
-            <div className="mt-3 space-y-2">
-              {notes.map((n) => (
-                <div key={n.id} className="rounded-xl bg-cream p-2.5 text-sm">
-                  <p className="whitespace-pre-wrap text-ink">{n.content}</p>
-                  <p className="mt-1 flex items-center justify-between text-[11px] text-ink-mute">
-                    <span>{n.author} · {formatDateLondon(n.created_at)}</span>
-                    <form action={deleteNote.bind(null, id, n.id)} className="inline">
-                      <button type="submit" className="font-bold hover:text-rose-700">
-                        Excluir
-                      </button>
-                    </form>
-                  </p>
-                </div>
-              ))}
-              {notes.length === 0 ? (
-                <p className="text-sm text-ink-mute">No notes yet.</p>
-              ) : null}
-            </div>
-          </Card>
+          <NotesCard
+            addNote={addNote.bind(null, id)}
+            notes={notes.map((n) => ({
+              id: n.id,
+              author: n.author,
+              content: n.content,
+              date: fmtLong(n.created_at),
+              remove: deleteNote.bind(null, id, n.id),
+            }))}
+          />
         </aside>
       </div>
     </div>
