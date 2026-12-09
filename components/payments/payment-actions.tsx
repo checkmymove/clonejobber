@@ -1,7 +1,7 @@
 "use client";
 
 import { openPicker } from "@/components/date-field";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { FileDown, Mail, Trash2 } from "lucide-react";
 import { ActionButton, MoreMenu } from "@/components/funnel/more-menu";
@@ -53,21 +53,28 @@ export function PaymentHeaderActions({ paymentId }: { paymentId: string }) {
   );
 }
 
-/** Details box under the client box, always open for editing; Cancel and Save sit at its bottom right. */
-export function PaymentDetailsCard({
+/**
+ * Details box (always open for editing) plus whatever follows it on the page, with the page's
+ * Cancel and Save at the bottom right. Save stores any change and then opens the send dialog
+ * with the receipt preview (email & text), as the funnel pages do.
+ */
+export function PaymentEditor({
   paymentId,
   method,
   paidOn,
   reference,
   details,
+  children,
 }: {
   paymentId: string;
   method: string;
   paidOn: string;
   reference: string;
   details: string;
+  children?: ReactNode;
 }) {
   const router = useRouter();
+  const sender = useSendDialog();
   const saved = { method, paidOn, reference, details };
   const [draft, setDraft] = useState(saved);
   const [error, setError] = useState("");
@@ -79,88 +86,115 @@ export function PaymentDetailsCard({
   async function save() {
     setError("");
     setPending(true);
-    const result = await updatePayment(paymentId, draft);
-    setPending(false);
-    if (!result.ok) {
-      setError(result.message || Object.values(result.errors ?? {})[0] || "Could not save.");
-      return;
+    if (dirty) {
+      const result = await updatePayment(paymentId, draft);
+      if (!result.ok) {
+        setPending(false);
+        setError(result.message || Object.values(result.errors ?? {})[0] || "Could not save.");
+        return;
+      }
+      router.refresh();
     }
-    router.refresh();
+    const opened = await sender.open("payment", paymentId);
+    setPending(false);
+    if (!opened.ok) setError(opened.message || "Could not prepare the receipt.");
+  }
+
+  function cancel() {
+    if (dirty) {
+      setDraft(saved);
+      setError("");
+    } else {
+      router.push("/pagamentos");
+    }
   }
 
   return (
-    <Card className="h-fit p-5">
-      <CardTitle>Details</CardTitle>
-      <div
-        className="space-y-3"
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && event.target instanceof HTMLInputElement && dirty) {
-            event.preventDefault();
-            void save();
-          }
-        }}
-      >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Method">
-            <select
-              className={inlineField}
-              value={draft.method}
-              onChange={(e) => setDraft({ ...draft, method: e.target.value })}
-            >
-              {PAYMENT_METHODS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Transaction date">
+    <>
+      <Card className="h-fit p-5">
+        <CardTitle>Details</CardTitle>
+        <div
+          className="space-y-3"
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+              event.preventDefault();
+              void save();
+            }
+          }}
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Method">
+              <select
+                className={inlineField}
+                value={draft.method}
+                onChange={(e) => setDraft({ ...draft, method: e.target.value })}
+              >
+                {PAYMENT_METHODS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Transaction date">
+              <input
+                type="date"
+                onClick={openPicker}
+                className={inlineField}
+                value={draft.paidOn}
+                onChange={(e) => setDraft({ ...draft, paidOn: e.target.value })}
+              />
+            </Field>
+          </div>
+          <Field label="Reference number">
             <input
-              type="date"
-              onClick={openPicker}
               className={inlineField}
-              value={draft.paidOn}
-              onChange={(e) => setDraft({ ...draft, paidOn: e.target.value })}
+              value={draft.reference}
+              onChange={(e) => setDraft({ ...draft, reference: e.target.value })}
+            />
+          </Field>
+          <Field label="Details">
+            <textarea
+              className={inlineArea}
+              value={draft.details}
+              onChange={(e) => setDraft({ ...draft, details: e.target.value })}
             />
           </Field>
         </div>
-        <Field label="Reference number">
-          <input
-            className={inlineField}
-            value={draft.reference}
-            onChange={(e) => setDraft({ ...draft, reference: e.target.value })}
-          />
-        </Field>
-        <Field label="Details">
-          <textarea
-            className={inlineArea}
-            value={draft.details}
-            onChange={(e) => setDraft({ ...draft, details: e.target.value })}
-          />
-        </Field>
-        {error ? <p className="text-sm font-semibold text-rose-700">{error}</p> : null}
-        <div className="flex justify-end gap-2 pt-1">
-          <button
-            type="button"
-            disabled={!dirty || pending}
-            onClick={() => {
-              setDraft(saved);
-              setError("");
-            }}
-            className="h-9 rounded-xl border border-line bg-card px-3 text-sm font-bold text-ink hover:bg-cream disabled:opacity-50 disabled:hover:bg-card"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => void save()}
-            disabled={!dirty || pending}
-            className="h-9 rounded-xl bg-ink px-3 text-sm font-bold text-white hover:opacity-90 disabled:opacity-50"
-          >
-            {pending ? "Saving…" : "Save"}
-          </button>
-        </div>
+      </Card>
+
+      {children}
+
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {error ? <p className="mr-auto text-sm font-semibold text-rose-700">{error}</p> : null}
+        <button
+          type="button"
+          onClick={cancel}
+          disabled={pending}
+          className="h-10 rounded-xl border border-line bg-card px-4 text-sm font-bold text-ink hover:bg-cream disabled:opacity-60"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={pending}
+          className="h-10 rounded-xl bg-ink px-4 text-sm font-bold text-white hover:opacity-90 disabled:opacity-60"
+        >
+          {pending ? "Saving…" : "Save"}
+        </button>
       </div>
-    </Card>
+
+      {sender.draft ? (
+        <SendDialog
+          draft={sender.draft}
+          onClose={sender.close}
+          onDone={() => {
+            sender.close();
+            router.refresh();
+          }}
+        />
+      ) : null}
+    </>
   );
 }

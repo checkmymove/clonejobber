@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { formatDateNumericLondon, formatGBP } from "@/lib/format";
 import { getPaymentDetail } from "@/lib/payments/queries";
 import { PAYMENT_KIND_LABEL, PAYMENT_STATUS_LABEL } from "@/lib/payments/constants";
-import { PaymentDetailsCard, PaymentHeaderActions } from "@/components/payments/payment-actions";
+import { PaymentEditor, PaymentHeaderActions } from "@/components/payments/payment-actions";
 import { StatusPill } from "@/components/funnel/list-kit";
 import { CardTitle, ClientBox } from "@/components/funnel/document-cards";
 import { Card, PageHeader } from "@/components/ui";
@@ -55,62 +55,62 @@ export default async function PagamentoDetailPage({ params }: { params: Promise<
           phone={p.client_phone}
           email={p.client_email}
         />
-        <PaymentDetailsCard
+        <PaymentEditor
           paymentId={p.id}
           method={p.method}
           paidOn={p.paid_on}
           reference={p.reference}
           details={p.details}
-        />
-
-        <Card className="h-fit p-5">
-          <CardTitle>Applied to</CardTitle>
-          <div className="overflow-x-auto">
-            <table className="w-full fit-table text-left text-sm">
-              <thead>
-                <tr className="border-b border-line text-xs font-semibold text-ink-mute">
-                  <th className="py-2 pr-4 font-semibold">Document</th>
-                  <th className="py-2 pr-4 text-right font-semibold">Applied</th>
-                  <th className="py-2 pr-4 text-right font-semibold">Document total</th>
-                  <th className="py-2 text-right font-semibold">Balance now</th>
-                </tr>
-              </thead>
-              <tbody>
-                {p.quote_id ? (
-                  <tr className="border-b border-line">
-                    <td className="py-3 pr-4">
-                      <Link href={`/cotacoes/${p.quote_id}`} className="font-semibold text-accent underline">
-                        Quote {p.quote_number}
-                      </Link>
-                      <span className="ml-2 text-xs text-ink-mute">deposit</span>
-                    </td>
-                    <td data-label="Applied" className="py-3 pr-4 text-right text-ink">{formatGBP(p.amount)}</td>
-                    <td data-label="Document total" className="py-3 pr-4 text-right text-ink-soft">—</td>
-                    <td className="py-3 text-right text-ink-soft">—</td>
+        >
+          <Card className="h-fit p-5">
+            <CardTitle>Applied to</CardTitle>
+            <div className="overflow-x-auto">
+              <table className="w-full fit-table text-left text-sm">
+                <thead>
+                  <tr className="border-b border-line text-xs font-semibold text-ink-mute">
+                    <th className="py-2 pr-4 font-semibold">Document</th>
+                    <th className="py-2 pr-4 text-right font-semibold">Applied</th>
+                    <th className="py-2 pr-4 text-right font-semibold">Document total</th>
+                    <th className="py-2 text-right font-semibold">Balance now</th>
                   </tr>
-                ) : null}
-                {p.allocations.map((a) => (
-                  <tr key={a.invoice_id} className="border-b border-line last:border-0">
-                    <td className="py-3 pr-4">
-                      <Link href={`/faturas/${a.invoice_id}`} className="font-semibold text-accent underline">
-                        Invoice {a.number}
-                      </Link>
-                    </td>
-                    <td data-label="Applied" className="py-3 pr-4 text-right text-ink">{formatGBP(a.amount)}</td>
-                    <td data-label="Document total" className="py-3 pr-4 text-right text-ink-soft">{formatGBP(a.total)}</td>
-                    <td className="py-3 text-right font-semibold text-ink">{formatGBP(a.balance)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {p.kind === "deposit" && unallocated > 0 ? (
-            <p className="mt-3 text-sm text-ink-soft">
-              {formatGBP(unallocated)} of this deposit is not on an invoice yet. It is applied when the
-              job&apos;s invoice is created.
-            </p>
-          ) : null}
-        </Card>
+                </thead>
+                <tbody>
+                  {p.quote_id ? (
+                    <tr className="border-b border-line">
+                      <td className="py-3 pr-4">
+                        <Link href={`/cotacoes/${p.quote_id}`} className="font-semibold text-accent underline">
+                          Quote {p.quote_number}
+                        </Link>
+                        <span className="ml-2 text-xs text-ink-mute">deposit</span>
+                      </td>
+                      <td data-label="Applied" className="py-3 pr-4 text-right text-ink">{formatGBP(p.amount)}</td>
+                      <td data-label="Document total" className="py-3 pr-4 text-right text-ink-soft">—</td>
+                      <td className="py-3 text-right text-ink-soft">—</td>
+                    </tr>
+                  ) : null}
+                  {p.allocations.map((a) => (
+                    <tr key={a.invoice_id} className="border-b border-line last:border-0">
+                      <td className="py-3 pr-4">
+                        <Link href={`/faturas/${a.invoice_id}`} className="font-semibold text-accent underline">
+                          Invoice {a.number}
+                        </Link>
+                      </td>
+                      <td data-label="Applied" className="py-3 pr-4 text-right text-ink">{formatGBP(a.amount)}</td>
+                      <td data-label="Document total" className="py-3 pr-4 text-right text-ink-soft">{formatGBP(a.total)}</td>
+                      <td className="py-3 text-right font-semibold text-ink">{formatGBP(a.balance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {p.kind === "deposit" && unallocated > 0 ? (
+              <p className="mt-3 text-sm text-ink-soft">
+                {formatGBP(unallocated)} of this deposit is not on an invoice yet. It is applied when the
+                job&apos;s invoice is created.
+              </p>
+            ) : null}
+          </Card>
+        </PaymentEditor>
       </div>
     </div>
   );
