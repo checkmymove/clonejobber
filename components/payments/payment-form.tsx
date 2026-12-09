@@ -41,6 +41,7 @@ const toPence = (raw: string) => Math.round((Number(raw.replace(/[£\s]/g, "").r
 export function PaymentForm({
   clients,
   clientId,
+  clientLocked,
   invoices,
   quotes,
   initialKind,
@@ -51,6 +52,8 @@ export function PaymentForm({
 }: {
   clients: RichClient[];
   clientId: string;
+  /** Opened from a client, invoice, quote, job or request: the client cannot be changed here. */
+  clientLocked?: boolean;
   invoices: FormInvoice[];
   quotes: FormQuote[];
   initialKind: "payment" | "deposit";
@@ -152,8 +155,9 @@ export function PaymentForm({
       <ClientSelect
         clients={clients}
         value={clientId}
+        locked={clientLocked && Boolean(client)}
         onChange={(id) => {
-          const params = new URLSearchParams({ clientId: id, kind });
+          const params = new URLSearchParams({ clientId: id, kind, pick: "1" });
           if (returnTo) params.set("returnTo", returnTo);
           router.replace(`/pagamentos/novo?${params.toString()}`);
         }}
