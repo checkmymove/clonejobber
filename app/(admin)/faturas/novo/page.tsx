@@ -4,6 +4,7 @@ import { COMPANY_SLUG } from "@/lib/company";
 import { NewInvoiceForm } from "@/components/invoices/new-invoice-form";
 import { getInvoiceIdForJob, getInvoicePrefillFromJob } from "@/lib/invoices/queries";
 import { isUuid } from "@/lib/funnel/validation";
+import { getFreeQuoteDeposit } from "@/lib/payments/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,8 @@ export default async function NovaInvoicePage({
     if (existing) redirect(`/faturas/${existing}/editar`);
     const prefill = await getInvoicePrefillFromJob(sp.jobId);
     if (!prefill) notFound();
+    // Deposit already collected on the job's quote: shown off the balance before saving.
+    const depositPaid = prefill.quoteId ? await getFreeQuoteDeposit(prefill.quoteId, prefill.clientId) : 0;
     return (
       <div className="min-h-[calc(100dvh-6.5rem)] rounded-2xl bg-white px-6 py-8 sm:px-10">
         <div>
@@ -35,6 +38,7 @@ export default async function NovaInvoicePage({
             initialLines={prefill.lines}
             initialDiscount={prefill.discount}
             initialTax={prefill.tax}
+            balancePaid={depositPaid}
           />
         </div>
       </div>

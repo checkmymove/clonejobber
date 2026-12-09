@@ -89,9 +89,30 @@ try {
 
     await changeQuoteStatus(tx, quote.id, "sent");
     const approved = await changeQuoteStatus(tx, quote.id, "approved");
-    check("approved quote created the job", approved.ok);
-    const [job] = await tx`select id, total, discount from jobs where quote_id = ${quote.id}`;
+    check("quote approved", approved.ok);
+    // The job is made from the quote on /servicos/novo?quoteId=…, prefilled with its lines,
+    // discount and tax (getJobPrefillFromQuote); the deposit stays on the quote.
+    const [q] = await tx`select discount, tax, deposit from quotes where id = ${quote.id}`;
+    check("quote keeps the required deposit", q.deposit === 5000);
+    const made = await persistJob(tx, company.id, {
+      clientId: client.id,
+      quoteId: quote.id,
+      title: "Flat move",
+      notes: "",
+      remindInvoice: true,
+      discount: (q.discount / 100).toFixed(2),
+      tax: (q.tax / 100).toFixed(2),
+      visits: [],
+      lines: [{ name: "Van + 2", qty: "3", unitPrice: "100" }],
+    });
+    check("job created from the quote", made.ok);
+    const [job] = await tx`select id, total, discount, quote_id from jobs where id = ${made.id}`;
     check("job carries the quote discount", job.discount === 2000 && job.total === 28000);
+    check("job points at the quote, so its totals show the deposit", job.quote_id === quote.id);
+    const [free] = await tx`
+      select coalesce(sum(p.amount - coalesce((select sum(a.amount) from payment_allocations a where a.payment_id = p.id), 0)), 0)::int as free
+      from payments p where p.quote_id = ${quote.id} and p.kind = 'deposit'`;
+    check("new invoice form sees the collected deposit before saving", free.free === 5000);
 
     // Jobs start without a visit; schedule one as the job page does.
     const [visit] = await tx`

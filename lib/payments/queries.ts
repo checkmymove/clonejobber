@@ -206,6 +206,20 @@ export async function getQuoteDeposits(quoteId: string): Promise<QuoteDepositSum
   };
 }
 
+/**
+ * Deposit collected on a quote and not yet on any invoice: what a new invoice for the
+ * quote's job takes off its balance when it is saved (applyDepositsToInvoice).
+ */
+export async function getFreeQuoteDeposit(quoteId: string, clientId: string): Promise<number> {
+  const rows = await sql<{ free: number }[]>`
+    select coalesce(sum(greatest(p.amount - coalesce((select sum(a.amount) from payment_allocations a
+                                                      where a.payment_id = p.id), 0), 0)), 0)::int as free
+    from payments p
+    where p.quote_id = ${quoteId} and p.kind = 'deposit' and p.client_id = ${clientId}
+  `;
+  return rows[0]?.free ?? 0;
+}
+
 export interface InvoicePaymentLine {
   payment_id: string;
   kind: string;
