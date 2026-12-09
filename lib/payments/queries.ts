@@ -24,13 +24,6 @@ export interface PaymentDetail extends PaymentRow {
   client_email: string;
   client_phone: string;
   client_address: string;
-  /** Client card, as Jobber shows it: street on one line, city and postcode on the next. */
-  client_first_name: string;
-  client_last_name: string;
-  client_status: string;
-  client_company_name: string;
-  client_address_line1: string;
-  client_address_line2: string;
   allocations: {
     invoice_id: string;
     number: string;
@@ -112,9 +105,6 @@ export async function getPaymentDetail(id: string): Promise<PaymentDetail | null
            p.receipt_sent_at, p.created_at,
            p.client_id, trim(c.first_name || ' ' || c.last_name) as client_name,
            c.email as client_email, c.phone as client_phone,
-           c.first_name as client_first_name, c.last_name as client_last_name,
-           coalesce(c.status, 'lead') as client_status,
-           coalesce(c.company_name, '') as client_company_name,
            p.quote_id, q.number as quote_number,
            '[]'::json as invoices
     from payments p
@@ -132,11 +122,8 @@ export async function getPaymentDetail(id: string): Promise<PaymentDetail | null
       where a.payment_id = ${id}
       order by i.number
     `,
-    sql<{ line: string; line1: string; line2: string }[]>`
-      select concat_ws(', ', nullif(address_line, ''), nullif(city, ''), nullif(postcode, '')) as line,
-             address_line as line1,
-             concat_ws(' ', nullif(concat_ws(', ', nullif(city, ''), nullif(country, '')), ''),
-                       nullif(postcode, '')) as line2
+    sql<{ line: string }[]>`
+      select concat_ws(', ', nullif(address_line, ''), nullif(city, ''), nullif(postcode, '')) as line
       from client_addresses where client_id = ${row.client_id}
       order by is_billing desc, is_primary desc, created_at
       limit 1
@@ -146,8 +133,6 @@ export async function getPaymentDetail(id: string): Promise<PaymentDetail | null
     ...row,
     paid_on: toDateInput(row.paid_on),
     client_address: address[0]?.line ?? "",
-    client_address_line1: address[0]?.line1 ?? "",
-    client_address_line2: address[0]?.line2 ?? "",
     allocations,
     invoices: allocations.map((a) => ({ id: a.invoice_id, number: a.number })),
   };

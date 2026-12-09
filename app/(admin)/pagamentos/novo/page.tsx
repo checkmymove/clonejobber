@@ -16,7 +16,6 @@ export default async function NovoPagamentoPage({
     quoteId?: string;
     kind?: string;
     returnTo?: string;
-    pick?: string;
   }>;
 }) {
   const sp = await searchParams;
@@ -35,7 +34,6 @@ export default async function NovoPagamentoPage({
           key={clientId}
           clients={clients}
           clientId={clientId}
-          clientLocked={Boolean(clientId) && sp.pick !== "1"}
           invoices={invoices.map((i) => ({
             ...i,
             pastDue: i.status === "overdue" || (i.status === "sent" && i.due_on < today),

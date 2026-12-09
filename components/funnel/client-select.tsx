@@ -33,7 +33,6 @@ export function ClientSelect({
   leadSources = [],
   error,
   disabled,
-  locked,
 }: {
   clients: RichClient[];
   value: string;
@@ -41,8 +40,6 @@ export function ClientSelect({
   leadSources?: { id: string; name: string }[];
   error?: string;
   disabled?: boolean;
-  /** Client is fixed by the context the page was opened from: show only its card, no way to change it. */
-  locked?: boolean;
 }) {
   const [list, setList] = useState<RichClient[]>(clients);
   const [open, setOpen] = useState(false);
@@ -91,7 +88,6 @@ export function ClientSelect({
 
   return (
     <div>
-      {locked ? null : (
       <div ref={wrapRef} className="relative">
         <input
           aria-label="Select a client"
@@ -169,9 +165,8 @@ export function ClientSelect({
           </div>
         ) : null}
       </div>
-      )}
 
-      {!value && !disabled && !locked ? (
+      {!value && !disabled ? (
         <p className="mt-1.5 text-sm font-semibold text-[#d34545]">
           {error || "Select a client"}
         </p>
@@ -187,7 +182,6 @@ export function ClientSelect({
                 className="ml-1 inline-block h-2 w-2 rounded-full bg-[#4a90d9]"
               />
             </p>
-            {locked ? null : (
             <button
               type="button"
               aria-label="Change client"
@@ -200,7 +194,6 @@ export function ClientSelect({
             >
               …
             </button>
-            )}
           </div>
           <p className="mt-1.5 text-[14px] leading-5 text-[#1f2a30]">
             {selected.address_line ? (
