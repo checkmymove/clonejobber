@@ -118,7 +118,13 @@ export function NewJobForm({
    * Converting a quote: the job page's Schedule box (Packing / Removal service, date, times
    * and team), filled in here and saved with the job.
    */
-  schedule?: { packing: boolean; defaults: ScheduleDefaults; jobLabel: string };
+  schedule?: {
+    packing: boolean;
+    defaults: ScheduleDefaults;
+    jobLabel: string;
+    /** Edit job: the job's visits, edited in the box and saved with Update job. */
+    visits?: ScheduleVisit[];
+  };
   /** Converting a quote: its Collection, Delivery, Packing and Inventory boxes, shown in the visit. */
   quoteCards?: React.ReactNode;
   /** Products & Services, listed when the Name box of a line is clicked. */
@@ -183,10 +189,12 @@ export function NewJobForm({
   );
 
   // Convert-to-job Schedule box: visits saved in its editors, created with the job.
-  const [draftVisits, setDraftVisits] = useState<ScheduleVisit[]>([]);
-  const draftRef = useRef<ScheduleVisit[]>([]);
+  const [draftVisits, setDraftVisits] = useState<ScheduleVisit[]>(schedule?.visits ?? []);
+  const draftRef = useRef<ScheduleVisit[]>(schedule?.visits ?? []);
   const saveDraftVisit = (visitId: string | null, values: VisitValues, newTitle?: string) => {
+    const teamNames = new Map(team.map((m) => [m.id, m.name]));
     const patch = {
+      assigneeText: values.memberIds.map((id) => teamNames.get(id)).filter(Boolean).join(", "),
       date: values.date,
       start: values.start,
       end: values.start ? values.end : "",
@@ -204,7 +212,6 @@ export function NewJobForm({
             instructions: "",
             status: "scheduled",
             confirmed: false,
-            assigneeText: "",
             ...patch,
           },
         ];
@@ -241,7 +248,6 @@ export function NewJobForm({
         return;
       }
     }
-    const names = new Map(team.map((m) => [m.id, m.name]));
     // The job's own date follows its first visit: the removal when it has a date, else packing.
     const rank = (v: ScheduleVisit) => (!v.date ? 2 : isPackingVisit(v.title) ? 1 : 0);
     const scheduleVisits = [...draftRef.current]
@@ -254,8 +260,8 @@ export function NewJobForm({
         start: v.start,
         end: v.end,
         anytime: !v.start.trim(),
-        assignee: v.memberIds.map((id) => names.get(id)).filter(Boolean).join(", "),
-        instructions: "",
+        assignee: v.assigneeText,
+        instructions: v.instructions,
       }));
     const payload = {
       clientId,
