@@ -9,7 +9,9 @@ import {
   changeInvoiceStatus,
   changeQuoteStatus,
   convertCompletedJobToInvoice,
+  persistInvoice,
   persistJob,
+  updateInvoiceLines,
   persistQuote,
   updateJobDocument,
 } from "../.testbuild/funnel/engine.js";
@@ -216,6 +218,82 @@ try {
     const voided = await voidInvoice(tx, company.id, directInv.id);
     inv = await invoiceRow(tx, directInv.id);
     check("an unpaid invoice can be voided", voided.ok && inv.status === "cancelled" && inv.balance === 0);
+
+
+    // ── Money already collected always comes off what the client is charged ──
+    const [c2] = await tx`
+      insert into clients (company_id, first_name, last_name, email, phone)
+      values (${company.id}, 'Deposit', 'Math', 'deposit.math@example.co.uk', '+44 7700 000089')
+      returning id`;
+    const newQuote = (deposit) =>
+      persistQuote(tx, company.id, {
+        clientId: c2.id, title: "Move", message: "", notes: "", validUntil: "2026-11-02", moveTime: "",
+        discount: "", deposit, lines: [{ name: "Van", qty: "1", unitPrice: "300" }],
+      });
+    const takeDeposit = (quoteId, amount) =>
+      recordPayment(tx, company.id, {
+        clientId: c2.id, kind: "deposit", method: "cash", paidOn: "2026-10-14", reference: "", details: "",
+        quoteId, amount, allocations: [],
+      });
+    const quoteInvoice = (quoteId, price) =>
+      persistInvoice(tx, company.id, {
+        clientId: c2.id, quoteId, subject: "Move", message: "", notes: "", paymentTerms: "due_on_receipt",
+        lines: [{ name: "Van", qty: "1", unitPrice: price }],
+      });
+    const freeOf = async (paymentId) =>
+      (await tx`select amount - coalesce((select sum(amount) from payment_allocations where payment_id = ${paymentId}), 0) as free
+                from payments where id = ${paymentId}`).map((r) => Number(r.free))[0];
+
+    // Deposit bigger than the first invoice total: capped, then filled when the total grows.
+    const qa = await newQuote("400");
+    const da = await takeDeposit(qa.id, "400");
+    const ia = await quoteInvoice(qa.id, "300");
+    inv = await invoiceRow(tx, ia.id);
+    check("deposit above the total only covers the total", inv.balance === 0 && (await freeOf(da.id)) === 10000);
+    await updateInvoiceLines(tx, company.id, ia.id, [{ name: "Van", qty: "1", unitPrice: "500" }]);
+    inv = await invoiceRow(tx, ia.id);
+    check("raised total takes the rest of the deposit", inv.total === 50000 && inv.balance === 10000 && (await freeOf(da.id)) === 0);
+
+    // Total lowered below the deposit: the extra deposit goes back, nothing is lost.
+    await updateInvoiceLines(tx, company.id, ia.id, [{ name: "Van", qty: "1", unitPrice: "250" }]);
+    inv = await invoiceRow(tx, ia.id);
+    check("lowered total gives the extra deposit back", inv.total === 25000 && inv.balance === 0 && (await freeOf(da.id)) === 15000);
+
+    // Total can't go under a real payment already received.
+    await updateInvoiceLines(tx, company.id, ia.id, [{ name: "Van", qty: "1", unitPrice: "600" }]);
+    const paidA = await recordPayment(tx, company.id, {
+      clientId: c2.id, kind: "payment", method: "cash", paidOn: "2026-10-15", reference: "", details: "",
+      allocations: [{ invoiceId: ia.id, amount: "100" }],
+    });
+    inv = await invoiceRow(tx, ia.id);
+    check("deposit and payment both off the balance", paidA.ok && inv.balance === 60000 - 40000 - 10000);
+    const under = await updateInvoiceLines(tx, company.id, ia.id, [{ name: "Van", qty: "1", unitPrice: "50" }]);
+    check("total below a payment received is refused", !under.ok);
+
+    // Deposit taken after the invoice exists (invoice linked to the quote directly).
+    const qb = await newQuote("");
+    const ib = await quoteInvoice(qb.id, "300");
+    await takeDeposit(qb.id, "120");
+    inv = await invoiceRow(tx, ib.id);
+    check("deposit taken later comes off the existing invoice", inv.balance === 18000);
+
+    // Voiding an invoice with only a deposit on it frees the deposit.
+    const voidB = await voidInvoice(tx, company.id, ib.id);
+    const [depB] = await tx`select id from payments where quote_id = ${qb.id}`;
+    check("invoice with only a deposit can be voided and the deposit is free", voidB.ok && (await freeOf(depB.id)) === 12000);
+
+    // Invoice with no quote: takes the client's deposit on a quote that has no job or invoice.
+    const qc = await newQuote("80");
+    const dc = await takeDeposit(qc.id, "80");
+    const ic = await persistInvoice(tx, company.id, {
+      clientId: c2.id, subject: "Extra", message: "", notes: "", paymentTerms: "due_on_receipt",
+      lines: [{ name: "Boxes", qty: "1", unitPrice: "200" }],
+    });
+    inv = await invoiceRow(tx, ic.id);
+    check(
+      "invoice without a quote takes the client's loose deposits, the voided invoice's one included",
+      inv.balance === 20000 - 12000 - 8000 && (await freeOf(dc.id)) === 0 && (await freeOf(depB.id)) === 0,
+    );
 
     throw new Error("__rollback__");
   });

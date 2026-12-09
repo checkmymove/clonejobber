@@ -2,7 +2,7 @@
  * Invoice "More" actions from Jobber: Close invoice (without payment / bad debt),
  * Re-open, Void and Delete. Payments themselves live in lib/payments/engine.ts.
  */
-import { recalcInvoice } from "../payments/engine";
+import { applyDepositsToInvoice } from "../payments/engine";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -12,8 +12,9 @@ export type LifecycleResult = { ok: boolean; id?: string; message?: string };
 async function load(db: Db, companyId: string, invoiceId: string) {
   const rows = await db`
     select id, number, status, balance, total, sent_at,
-           (select count(*) from payment_allocations a where a.invoice_id = invoices.id)::int
-             as payment_count
+           -- Deposits don't count: they go back to their quote when the invoice is voided or deleted.
+           (select count(*) from payment_allocations a join payments p on p.id = a.payment_id
+            where a.invoice_id = invoices.id and p.kind <> 'deposit')::int as payment_count
     from invoices
     where id = ${invoiceId} and company_id = ${companyId}
     limit 1
@@ -106,7 +107,7 @@ export async function reopenInvoice(
       closed_at = null, paid_at = null, bad_debt_amount = 0, updated_at = now()
     where id = ${invoiceId}
   `;
-  await recalcInvoice(db, invoiceId);
+  await applyDepositsToInvoice(db, invoiceId);
   await db`
     update schedule_reminders set status = 'scheduled', updated_at = now()
     where invoice_id = ${invoiceId} and status in ('done', 'cancelled')
@@ -128,6 +129,8 @@ export async function voidInvoice(
   if (inv.payment_count > 0) {
     return { ok: false, message: "Delete the payments on this invoice before voiding it." };
   }
+  // A deposit on the voided invoice is free again for the next invoice of its quote.
+  await db`delete from payment_allocations where invoice_id = ${invoiceId}`;
   await db`
     update invoices set status = 'cancelled', voided_at = now(), balance = 0, updated_at = now()
     where id = ${invoiceId}

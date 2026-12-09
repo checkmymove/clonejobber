@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "@/lib/db";
+import { freeDepositsForInvoice } from "./engine";
 import { toDateInput, todayLondonInput } from "@/lib/format";
 
 export interface PaymentRow {
@@ -207,17 +208,12 @@ export async function getQuoteDeposits(quoteId: string): Promise<QuoteDepositSum
 }
 
 /**
- * Deposit collected on a quote and not yet on any invoice: what a new invoice for the
- * quote's job takes off its balance when it is saved (applyDepositsToInvoice).
+ * Deposit money not yet on any invoice that a new invoice (for this quote, or with no quote)
+ * takes off its balance when saved: the same rule as applyDepositsToInvoice.
  */
-export async function getFreeQuoteDeposit(quoteId: string, clientId: string): Promise<number> {
-  const rows = await sql<{ free: number }[]>`
-    select coalesce(sum(greatest(p.amount - coalesce((select sum(a.amount) from payment_allocations a
-                                                      where a.payment_id = p.id), 0), 0)), 0)::int as free
-    from payments p
-    where p.quote_id = ${quoteId} and p.kind = 'deposit' and p.client_id = ${clientId}
-  `;
-  return rows[0]?.free ?? 0;
+export async function getFreeDeposit(clientId: string, quoteId: string | null): Promise<number> {
+  const deposits = await freeDepositsForInvoice(sql, { clientId, quoteId });
+  return deposits.reduce((sum, d) => sum + d.free, 0);
 }
 
 export interface InvoicePaymentLine {

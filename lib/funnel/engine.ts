@@ -10,7 +10,7 @@ import {
   type QuoteInput,
 } from "./validation";
 import { linesTotals, parseLines, type LineInput, type ParsedLine } from "./money";
-import { applyDepositsToInvoice, recalcInvoice } from "../payments/engine";
+import { applyDepositsToInvoice, lockedInvoiceAmount, refitInvoiceDeposits } from "../payments/engine";
 
 export type ActionResult = {
   ok: boolean;
@@ -774,6 +774,13 @@ export async function updateInvoiceDocument(
   if (rows[0].status === "cancelled") {
     return { ok: false, message: "A voided invoice cannot be edited." };
   }
+  const locked = await lockedInvoiceAmount(db, invoiceId);
+  if (total < locked) {
+    return {
+      ok: false,
+      message: `The total can't be lower than the £${(locked / 100).toFixed(2)} already paid on this invoice. Delete a payment first.`,
+    };
+  }
   const issued = input.issuedOn
     ? new Date(`${input.issuedOn}T12:00:00Z`)
     : new Date(rows[0].issued_on);
@@ -810,7 +817,7 @@ export async function updateInvoiceDocument(
     values (${companyId}, 'admin', 'invoice.updated', 'invoice', ${invoiceId},
             ${`Invoice ${rows[0].number} updated`})
   `;
-  await recalcInvoice(db, invoiceId);
+  await refitInvoiceDeposits(db, invoiceId);
   return { ok: true, id: invoiceId, number: rows[0].number };
 }
 
@@ -899,6 +906,13 @@ export async function updateInvoiceLines(
   const tax = adjust.tax ?? rows[0].tax;
   const priced = priceLines(lines, discount, tax);
   if (!("parsed" in priced)) return { ok: false, message: priced.message, errors: priced.errors };
+  const locked = await lockedInvoiceAmount(db, invoiceId);
+  if (priced.total < locked) {
+    return {
+      ok: false,
+      message: `The total can't be lower than the £${(locked / 100).toFixed(2)} already paid on this invoice. Delete a payment first.`,
+    };
+  }
   await db`
     update invoices set subtotal = ${priced.subtotal}, discount = ${discount}, tax = ${tax},
       total = ${priced.total}, updated_at = now()
@@ -923,6 +937,6 @@ export async function updateInvoiceLines(
     values (${companyId}, 'admin', 'invoice.updated', 'invoice', ${invoiceId},
             ${`Invoice ${rows[0].number} line items updated`})
   `;
-  await recalcInvoice(db, invoiceId);
+  await refitInvoiceDeposits(db, invoiceId);
   return { ok: true, id: invoiceId, number: rows[0].number };
 }

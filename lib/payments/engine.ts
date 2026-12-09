@@ -197,11 +197,24 @@ export async function recordPayment(
   if (quoteId && !parsed.allocations.length) {
     const inv = await db`
       select i.id from invoices i
-      join jobs j on j.id = i.job_id
-      where j.quote_id = ${quoteId} and i.status not in ('cancelled', 'bad_debt')
+      left join jobs j on j.id = i.job_id
+      where coalesce(i.quote_id, j.quote_id) = ${quoteId} and i.status not in ('cancelled', 'bad_debt')
       order by i.created_at limit 1
     `;
-    if (inv[0]) await applyDepositsToInvoice(db, inv[0].id);
+    if (inv[0]) {
+      await applyDepositsToInvoice(db, inv[0].id);
+    } else {
+      // A quote with no job or invoice of its own: its deposit goes to the client's open
+      // invoices that have no quote, the same money freeDepositsForInvoice offers them.
+      const open = await db`
+        select i.id from invoices i left join jobs j on j.id = i.job_id
+        where i.client_id = ${input.clientId} and coalesce(i.quote_id, j.quote_id) is null
+          and i.status not in ('cancelled', 'bad_debt', 'paid') and i.balance > 0
+          and not exists (select 1 from jobs jq where jq.quote_id = ${quoteId})
+        order by i.created_at
+      `;
+      for (const row of open) await applyDepositsToInvoice(db, row.id);
+    }
   }
   await db`
     insert into activity_log (company_id, actor, action, entity, entity_id, summary)
@@ -212,38 +225,108 @@ export async function recordPayment(
 }
 
 /**
- * Allocates the unallocated part of every deposit on the invoice's quote
- * (via invoice.quote_id or its job's quote) to the invoice, up to its open balance.
+ * Deposits whose money is not on an invoice yet, oldest first, that this invoice should take:
+ * those on its own quote (invoice.quote_id or its job's quote). An invoice with no quote takes
+ * the client's deposits on quotes that have no job and no invoice of their own, so money already
+ * collected is never left out of what the client is charged.
  */
+export async function freeDepositsForInvoice(
+  db: Db,
+  target: { clientId: string; quoteId: string | null },
+): Promise<{ id: string; free: number }[]> {
+  const rows = target.quoteId
+    ? await db`
+        select p.id, p.amount - coalesce((select sum(a.amount) from payment_allocations a
+                                          where a.payment_id = p.id), 0) as free
+        from payments p
+        where p.quote_id = ${target.quoteId} and p.kind = 'deposit' and p.client_id = ${target.clientId}
+        order by p.paid_on, p.created_at
+      `
+    : await db`
+        select p.id, p.amount - coalesce((select sum(a.amount) from payment_allocations a
+                                          where a.payment_id = p.id), 0) as free
+        from payments p
+        where p.kind = 'deposit' and p.client_id = ${target.clientId} and p.quote_id is not null
+          and not exists (select 1 from jobs j where j.quote_id = p.quote_id)
+          and not exists (select 1 from invoices i where i.quote_id = p.quote_id and i.status <> 'cancelled')
+        order by p.paid_on, p.created_at
+      `;
+  return rows
+    .map((r: { id: string; free: number | string }) => ({ id: r.id, free: Number(r.free) }))
+    .filter((r: { free: number }) => r.free > 0);
+}
+
+/** Allocates free deposits (freeDepositsForInvoice) to the invoice, up to its open balance. */
 export async function applyDepositsToInvoice(db: Db, invoiceId: string): Promise<void> {
   const inv = await db`
-    select i.id, i.client_id, coalesce(i.quote_id, j.quote_id) as quote_id
+    select i.id, i.client_id, i.status, coalesce(i.quote_id, j.quote_id) as quote_id
     from invoices i left join jobs j on j.id = i.job_id
     where i.id = ${invoiceId}
   `;
-  const quoteId = inv[0]?.quote_id;
-  if (!quoteId) return;
-  const deposits = await db`
-    select p.id, p.amount - coalesce((select sum(a.amount) from payment_allocations a
-                                      where a.payment_id = p.id), 0) as free
-    from payments p
-    where p.quote_id = ${quoteId} and p.kind = 'deposit' and p.client_id = ${inv[0].client_id}
-    order by p.paid_on, p.created_at
-  `;
-  for (const d of deposits) {
-    const free = Number(d.free);
-    if (free <= 0) continue;
-    const open = await openBalance(db, invoiceId);
-    if (open <= 0) break;
-    const amount = Math.min(free, open);
-    await db`
-      insert into payment_allocations (payment_id, invoice_id, amount)
-      values (${d.id}, ${invoiceId}, ${amount})
-      on conflict (payment_id, invoice_id)
-      do update set amount = payment_allocations.amount + excluded.amount
-    `;
+  if (!inv[0]) return;
+  if (inv[0].status !== "cancelled" && inv[0].status !== "bad_debt") {
+    const deposits = await freeDepositsForInvoice(db, { clientId: inv[0].client_id, quoteId: inv[0].quote_id });
+    for (const d of deposits) {
+      const open = await openBalance(db, invoiceId);
+      if (open <= 0) break;
+      const amount = Math.min(d.free, open);
+      await db`
+        insert into payment_allocations (payment_id, invoice_id, amount)
+        values (${d.id}, ${invoiceId}, ${amount})
+        on conflict (payment_id, invoice_id)
+        do update set amount = payment_allocations.amount + excluded.amount
+      `;
+    }
   }
   await recalcInvoice(db, invoiceId);
+}
+
+/**
+ * Pence of real payments (not deposits) on an invoice, plus its bad debt: the lowest total
+ * the invoice can be edited down to without charging back money the client already paid.
+ */
+export async function lockedInvoiceAmount(db: Db, invoiceId: string): Promise<number> {
+  const rows = await db`
+    select i.bad_debt_amount
+           + coalesce((select sum(a.amount) from payment_allocations a join payments p on p.id = a.payment_id
+                       where a.invoice_id = i.id and p.kind <> 'deposit'), 0) as locked
+    from invoices i where i.id = ${invoiceId}
+  `;
+  return Number(rows[0]?.locked ?? 0);
+}
+
+/**
+ * After an invoice's total changes: deposit money above the new total goes back to its
+ * deposit (newest first), and free deposits fill a balance that grew. Then balance and status.
+ */
+export async function refitInvoiceDeposits(db: Db, invoiceId: string): Promise<void> {
+  const rows = await db`
+    select i.total - i.bad_debt_amount
+           - coalesce((select sum(a.amount) from payment_allocations a where a.invoice_id = i.id), 0) as open
+    from invoices i where i.id = ${invoiceId}
+  `;
+  let excess = -Number(rows[0]?.open ?? 0);
+  if (excess > 0) {
+    const deposits = await db`
+      select a.payment_id, a.amount from payment_allocations a join payments p on p.id = a.payment_id
+      where a.invoice_id = ${invoiceId} and p.kind = 'deposit'
+      order by p.paid_on desc, p.created_at desc
+    `;
+    for (const d of deposits) {
+      if (excess <= 0) break;
+      const cut = Math.min(Number(d.amount), excess);
+      excess -= cut;
+      if (cut === Number(d.amount)) {
+        await db`delete from payment_allocations where payment_id = ${d.payment_id} and invoice_id = ${invoiceId}`;
+      } else {
+        await db`
+          update payment_allocations set amount = amount - ${cut}
+          where payment_id = ${d.payment_id} and invoice_id = ${invoiceId}
+        `;
+      }
+    }
+  }
+  await applyDepositsToInvoice(db, invoiceId);
 }
 
 export async function updatePaymentDetails(

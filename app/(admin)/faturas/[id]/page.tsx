@@ -103,7 +103,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
               clientId={inv.client_id}
               status={inv.status}
               balance={inv.balance}
-              paymentCount={payments.length}
+              paymentCount={payments.filter((p) => p.kind !== "deposit").length}
             />
           </div>
         }
