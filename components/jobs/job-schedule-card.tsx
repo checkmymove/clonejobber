@@ -12,8 +12,8 @@ import { Avatar } from "@/components/team/team-ui";
 import { TimeField } from "@/components/time-field";
 import { Card } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { addDays, addMinutesToClock } from "@/lib/schedule/dates";
-import { COLLECTION_VISIT_TITLE, PACKING_VISIT_TITLE, isPackingVisit } from "@/lib/jobs/visit-kinds";
+import { addMinutesToClock } from "@/lib/schedule/dates";
+import { PACKING_VISIT_TITLE, REMOVAL_VISIT_TITLE, isPackingVisit } from "@/lib/jobs/visit-kinds";
 import { saveJobVisitAction } from "@/lib/jobs/visit-actions";
 
 export type ScheduleVisit = {
@@ -33,22 +33,31 @@ export type ScheduleVisit = {
 
 type Member = { id: string; name: string };
 
-/** Saves of the Schedule editors open on the page (packing and collection on a job with packing). */
-const pendingScheduleSaves = new Set<() => Promise<{ ok: boolean; message?: string }>>();
+type SaveResult = { ok: boolean; message?: string };
+
+/** Saves of the Schedule editors open on the page (packing and removal on a job with packing). */
+const pendingScheduleSaves = new Set<(opts: { allowEmpty: boolean }) => Promise<SaveResult>>();
 
 /**
- * Called by Send Job Confirmation: saves what is in every open Schedule editor (date, times,
- * team) and creates those visits, so the confirmations carry them. Nothing open → nothing to do.
+ * Called by Send Job Confirmation (and by Save on the convert-to-job form): saves what is in
+ * every open Schedule editor (date, times, team), so the confirmations carry it. Nothing open →
+ * nothing to do. With allowEmpty, an editor still without a date is skipped instead of failing.
  */
-export async function savePendingSchedule(): Promise<{ ok: boolean; message?: string }> {
+export async function savePendingSchedule(opts: { allowEmpty?: boolean } = {}): Promise<SaveResult> {
   for (const save of [...pendingScheduleSaves]) {
-    const result = await save();
+    const result = await save({ allowEmpty: Boolean(opts.allowEmpty) });
     if (!result.ok) return result;
   }
   return { ok: true };
 }
 
-/** Date and start time inherited from the funnel, plus the estimated duration set on the request. */
+/** What one editor saves: the visit's date, times and team. */
+export type VisitValues = { date: string; start: string; end: string; memberIds: string[] };
+
+/** Saves one visit: to the job (job page) or to the form's draft (convert quote to job). */
+type PersistVisit = (visit: ScheduleVisit | null, values: VisitValues, newTitle?: string) => Promise<SaveResult>;
+
+/** Date and start time from the request (packing inherits them), plus its estimated duration. */
 export type ScheduleDefaults = { date: string; start: string; durationMinutes?: number };
 
 const MONTH = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
@@ -85,7 +94,7 @@ function DateLeaf({ date }: { date: string | null }) {
 
 /** Date, start, end and team for one visit, saved straight from the Schedule box. */
 function VisitEditor({
-  jobId,
+  persist,
   visit,
   team,
   defaults,
@@ -93,11 +102,11 @@ function VisitEditor({
   onDone,
   onCancel,
 }: {
-  jobId: string;
+  persist: PersistVisit;
   visit: ScheduleVisit | null;
   team: Member[];
   defaults: ScheduleDefaults;
-  /** Title given to a new visit ("Packing service" / "Collection" on a job with packing). */
+  /** Title given to a new visit ("Packing service" / "Removal service" on a job with packing). */
   newTitle?: string;
   onDone: () => void;
   onCancel?: () => void;
@@ -125,22 +134,16 @@ function VisitEditor({
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  const save = async (): Promise<{ ok: boolean; message?: string }> => {
+  const save = async (opts: { allowEmpty: boolean } = { allowEmpty: false }): Promise<SaveResult> => {
     if (!date) {
+      if (opts.allowEmpty) return { ok: true };
       const failed = { ok: false, message: "Choose a date in Schedule." };
       setMessage(failed.message);
       return failed;
     }
     setPending(true);
     setMessage(null);
-    const result = await saveJobVisitAction(jobId, {
-      visitId: visit?.id ?? null,
-      date,
-      start,
-      end,
-      memberIds: members,
-      title: visit ? undefined : newTitle,
-    });
+    const result = await persist(visit, { date, start, end, memberIds: members }, newTitle);
     setPending(false);
     if (!result.ok) {
       setMessage(result.message ?? "Could not save.");
@@ -156,7 +159,7 @@ function VisitEditor({
     saveRef.current = save;
   });
   useEffect(() => {
-    const flush = () => saveRef.current();
+    const flush = (opts: { allowEmpty: boolean }) => saveRef.current(opts);
     pendingScheduleSaves.add(flush);
     return () => {
       pendingScheduleSaves.delete(flush);
@@ -232,9 +235,11 @@ function VisitEditor({
   );
 }
 
-/** One list of visits with its own editor: the whole box, or Packing / Collection on a job with packing. */
+/** One list of visits with its own editor: the whole box, or Packing / Removal service on a job with packing. */
 function ScheduleSection({
-  jobId,
+  persist,
+  afterSave,
+  draft,
   jobLabel,
   visits,
   team,
@@ -244,25 +249,27 @@ function ScheduleSection({
   lead,
   newTitle,
 }: {
-  jobId: string;
+  persist: PersistVisit;
+  afterSave: () => void;
+  /** Convert-to-job form: the visits aren't saved yet (no done toggle, no status). */
+  draft: boolean;
   jobLabel: string;
   visits: ScheduleVisit[];
   team: Member[];
   defaults: ScheduleDefaults;
   today: string;
-  /** Packing / Collection chip on a job with packing. */
+  /** Packing / Removal service chip on a job with packing. */
   heading?: { label: string; tone: string; note?: string };
   /** Left side of the header row instead of a chip (the box title on a job without packing). */
   lead?: ReactNode;
   newTitle?: string;
 }) {
-  const router = useRouter();
   // With no visit yet the editor is already open: pick the time and the team, then save.
   const [editing, setEditing] = useState<string | null>(visits.length === 0 ? "new" : null);
   const names = new Map(team.map((m) => [m.id, m.name]));
   const done = () => {
     setEditing(null);
-    router.refresh();
+    afterSave();
   };
   const addButton =
     editing === null ? (
@@ -290,7 +297,7 @@ function ScheduleSection({
       {editing === "new" ? (
         <div className={visits.length ? "mb-4" : undefined}>
           <VisitEditor
-            jobId={jobId}
+            persist={persist}
             visit={null}
             team={team}
             defaults={defaults}
@@ -322,7 +329,7 @@ function ScheduleSection({
                   return (
                     <tr key={v.id} className="border-b border-line last:border-0">
                       <td colSpan={6} className="py-3">
-                        <VisitEditor jobId={jobId} visit={v} team={team} defaults={defaults} onDone={done} onCancel={() => setEditing(null)} />
+                        <VisitEditor persist={persist} visit={v} team={team} defaults={defaults} onDone={done} onCancel={() => setEditing(null)} />
                       </td>
                     </tr>
                   );
@@ -330,7 +337,7 @@ function ScheduleSection({
                 return (
                   <tr key={v.id} className="border-b border-line align-middle last:border-0">
                     <td className="py-3">
-                      <VisitDoneToggle visitId={v.id} done={v.status === "done"} />
+                      {draft ? null : <VisitDoneToggle visitId={v.id} done={v.status === "done"} />}
                     </td>
                     <td className="whitespace-nowrap py-3 pr-4 text-ink">
                       <span className="flex items-center gap-3">
@@ -376,31 +383,57 @@ function ScheduleSection({
 }
 
 /**
- * Job page Schedule box. A visit is set here directly: date, start and end time and the
- * team, saved in one step. On a job with packing there are two schedules, each with its
- * own date and team: Packing (by default the day before the request date) and Collection.
+ * Job page Schedule box (also on the convert-quote-to-job form, as a draft). A visit is set
+ * here directly: date, start and end time and the team, saved in one step. On a job with
+ * packing there are two schedules, each with its own date and team: Packing (date and time
+ * inherited from the request) and Removal service (left empty, set by hand).
  */
 export function JobScheduleCard({
   jobId,
+  onDraftSave,
   jobLabel,
   visits,
   team,
   defaults,
   today,
-  approved,
+  approved = false,
   packing = false,
+  className,
 }: {
-  jobId: string;
+  /** Saved job: each editor saves straight to it. */
+  jobId?: string;
+  /** No job yet (convert quote to job): each editor saves into the form, created with the job. */
+  onDraftSave?: (visitId: string | null, values: VisitValues, newTitle?: string) => void;
   jobLabel: string;
   visits: ScheduleVisit[];
   team: Member[];
   defaults: ScheduleDefaults;
   today: string;
-  approved: boolean;
-  /** The client asked for packing on the request: Packing and Collection schedules. */
+  approved?: boolean;
+  /** The client asked for packing on the request: Packing and Removal service schedules. */
   packing?: boolean;
+  className?: string;
 }) {
-  const common = { jobId, jobLabel, team, today };
+  const router = useRouter();
+  const draft = !jobId;
+  const persist: PersistVisit = async (visit, values, newTitle) => {
+    if (!jobId) {
+      onDraftSave?.(visit?.id ?? null, values, visit ? undefined : newTitle);
+      return { ok: true };
+    }
+    return saveJobVisitAction(jobId, {
+      visitId: visit?.id ?? null,
+      ...values,
+      title: visit ? undefined : newTitle,
+    });
+  };
+  const afterSave = () => {
+    if (!draft) router.refresh();
+  };
+  const common = { persist, afterSave, draft, jobLabel, team, today };
+  // Removal service: no date or time filled in for you; the end still follows the start
+  // by the request's estimated hours.
+  const removalDefaults: ScheduleDefaults = { date: "", start: "", durationMinutes: defaults.durationMinutes };
   const title = (
     <div className="flex min-w-0 items-center gap-3">
       <CardIcon icon={CalendarDays} tone="blue" boxed />
@@ -412,7 +445,7 @@ export function JobScheduleCard({
   );
 
   return (
-    <Card className="h-fit p-5 xl:col-span-2">
+    <Card className={cn("h-fit p-5 xl:col-span-2", className)}>
       {packing ? (
         <>
           <div className="mb-4">{title}</div>
@@ -420,21 +453,21 @@ export function JobScheduleCard({
             <ScheduleSection
               {...common}
               visits={visits.filter((v) => isPackingVisit(v.title))}
-              defaults={{ date: defaults.date ? addDays(defaults.date, -1) : defaults.date, start: defaults.start }}
-              heading={{ label: "Packing", tone: "bg-orange-50 text-orange-800", note: "By default the day before the collection" }}
+              defaults={{ date: defaults.date, start: defaults.start }}
+              heading={{ label: "Packing", tone: "bg-orange-50 text-orange-800", note: "Date and time from the request" }}
               newTitle={PACKING_VISIT_TITLE}
             />
             <ScheduleSection
               {...common}
               visits={visits.filter((v) => !isPackingVisit(v.title))}
-              defaults={defaults}
-              heading={{ label: "Collection", tone: "bg-emerald-50 text-emerald-800" }}
-              newTitle={COLLECTION_VISIT_TITLE}
+              defaults={removalDefaults}
+              heading={{ label: "Removal service", tone: "bg-emerald-50 text-emerald-800" }}
+              newTitle={REMOVAL_VISIT_TITLE}
             />
           </div>
         </>
       ) : (
-        <ScheduleSection {...common} visits={visits} defaults={defaults} lead={title} />
+        <ScheduleSection {...common} visits={visits} defaults={removalDefaults} lead={title} />
       )}
     </Card>
   );

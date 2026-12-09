@@ -11,7 +11,7 @@ import { firstVisitOfKind } from "@/lib/jobs/visit-kinds";
 import { pdfFileName } from "@/lib/pdf/document";
 import { getQuoteDetail } from "@/lib/quotes/queries";
 import { getRequestDetail } from "@/lib/requests/queries";
-import { addDays } from "@/lib/schedule/dates";
+import { parseMoveClock } from "@/lib/funnel/engine";
 import { normalizePhone } from "@/lib/sms/phone";
 import { jobDetailsText, renderLetter, type TemplateKey } from "@/lib/templates/catalog";
 import { getTemplate } from "@/lib/templates/queries";
@@ -153,8 +153,8 @@ async function quoteDraft(company: Company, id: string): Promise<Result> {
 /**
  * Send Job Confirmation (jobs need no client approval).
  * - No packing: one email & text confirming the collection (removal) day and time.
- * - Packing: two at once, the packing confirmation (its own visit, by default the day
- *   before) and the removal confirmation, each with its own date, time and team.
+ * - Packing: two at once, the packing confirmation (its own visit, by default on the
+ *   request's date and time) and the removal confirmation, each with its own date, time and team.
  */
 async function jobDraft(company: Company, id: string): Promise<Result> {
   const j = await getJobDetail(id);
@@ -207,12 +207,13 @@ async function jobDraft(company: Company, id: string): Promise<Result> {
     };
   }
 
-  // Packing visit not saved yet: the day before the collection, same start time.
+  // Packing visit not saved yet: the date and time set on the request.
+  const requestClock = parseMoveClock(j.move_time ?? "");
   const packingWhen = packingVisit
     ? when(packingVisit)
     : {
-        date: collection?.date ? formatDateNumericLondon(addDays(collection.date, -1)) : "To be confirmed",
-        time: collection && !collection.anytime && collection.start_time ? collection.start_time : "Anytime",
+        date: j.move_date ? formatDateNumericLondon(j.move_date) : "To be confirmed",
+        time: requestClock || "Anytime",
         team: "",
       };
   const packing = await letter("job_packing_booking", packingWhen);

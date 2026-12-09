@@ -2,7 +2,14 @@
 
 import { openPicker } from "@/components/date-field";
 import { TimeField } from "@/components/time-field";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import {
+  JobScheduleCard,
+  savePendingSchedule,
+  type ScheduleDefaults,
+  type ScheduleVisit,
+  type VisitValues,
+} from "@/components/jobs/job-schedule-card";
 import { useRouter } from "next/navigation";
 import { createJob, saveJobAndConvert, saveJobAndPrepareSend, updateJob } from "@/lib/jobs/actions";
 import { SendDialog, useSendDialog } from "@/components/funnel/send-dialog";
@@ -14,6 +21,7 @@ import { AutoGrowTextarea } from "@/components/auto-grow-textarea";
 import type { CatalogItem } from "@/components/quotes/quote-inline-cards";
 import { formatPounds, padMoney } from "@/lib/format";
 import { addMinutesToClock } from "@/lib/schedule/dates";
+import { isPackingVisit } from "@/lib/jobs/visit-kinds";
 import {
   Banknote,
   Calendar,
@@ -104,7 +112,13 @@ export function NewJobForm({
   team = [],
   catalog = [],
   quoteCards,
+  schedule,
 }: {
+  /**
+   * Converting a quote: the job page's Schedule box (Packing / Removal service, date, times
+   * and team), filled in here and saved with the job.
+   */
+  schedule?: { packing: boolean; defaults: ScheduleDefaults; jobLabel: string };
   /** Converting a quote: its Collection, Delivery, Packing and Inventory boxes, shown in the visit. */
   quoteCards?: React.ReactNode;
   /** Products & Services, listed when the Name box of a line is clicked. */
@@ -168,6 +182,36 @@ export function NewJobForm({
       : [{ id: "line-1", name: "", qty: "1", price: "", description: "" }],
   );
 
+  // Convert-to-job Schedule box: visits saved in its editors, created with the job.
+  const [draftVisits, setDraftVisits] = useState<ScheduleVisit[]>([]);
+  const draftRef = useRef<ScheduleVisit[]>([]);
+  const saveDraftVisit = (visitId: string | null, values: VisitValues, newTitle?: string) => {
+    const patch = {
+      date: values.date,
+      start: values.start,
+      end: values.start ? values.end : "",
+      anytime: !values.start,
+      later: !values.date,
+      memberIds: values.memberIds,
+    };
+    const next = visitId
+      ? draftRef.current.map((v) => (v.id === visitId ? { ...v, ...patch } : v))
+      : [
+          ...draftRef.current,
+          {
+            id: `draft-${Date.now()}-${draftRef.current.length}`,
+            title: newTitle ?? "",
+            instructions: "",
+            status: "scheduled",
+            confirmed: false,
+            assigneeText: "",
+            ...patch,
+          },
+        ];
+    draftRef.current = next;
+    setDraftVisits(next);
+  };
+
   const patchVisit = (id: string, patch: Partial<Visit>) =>
     setVisits((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
 
@@ -188,6 +232,31 @@ export function NewJobForm({
   async function submit(followUp?: "invoice" | "send") {
     setError("");
     setPending(true);
+    if (schedule) {
+      // Editors still open in Schedule are saved first; sending the confirmation needs the dates.
+      const flushed = await savePendingSchedule({ allowEmpty: followUp !== "send" });
+      if (!flushed.ok) {
+        setPending(false);
+        setError(flushed.message ?? "Check the Schedule.");
+        return;
+      }
+    }
+    const names = new Map(team.map((m) => [m.id, m.name]));
+    // The job's own date follows its first visit: the removal when it has a date, else packing.
+    const rank = (v: ScheduleVisit) => (!v.date ? 2 : isPackingVisit(v.title) ? 1 : 0);
+    const scheduleVisits = [...draftRef.current]
+      .sort((a, b) => rank(a) - rank(b))
+      .map((v) => ({
+        id: v.id,
+        title: v.title,
+        date: v.date ?? "",
+        later: !v.date,
+        start: v.start,
+        end: v.end,
+        anytime: !v.start.trim(),
+        assignee: v.memberIds.map((id) => names.get(id)).filter(Boolean).join(", "),
+        instructions: "",
+      }));
     const payload = {
       clientId,
       quoteId,
@@ -197,7 +266,7 @@ export function NewJobForm({
       remindInvoice,
       discount,
       tax,
-      visits: visits.map((v) => ({
+      visits: schedule ? scheduleVisits : visits.map((v) => ({
         id: v.id,
         title: v.title,
         date: v.date,
@@ -309,6 +378,21 @@ export function NewJobForm({
         </div>
       </div>
 
+      {schedule ? (
+        <>
+          <JobScheduleCard
+            onDraftSave={saveDraftVisit}
+            jobLabel={schedule.jobLabel}
+            visits={draftVisits}
+            team={team}
+            defaults={schedule.defaults}
+            today={today}
+            packing={schedule.packing}
+            className="rounded-lg"
+          />
+          {quoteCards}
+        </>
+      ) : (
       <SectionCard title="Schedule">
         <div className="space-y-4">
           {visits.map((visit) => {
@@ -408,6 +492,7 @@ export function NewJobForm({
         </div>
 
       </SectionCard>
+      )}
 
       <SectionCard title="Product / Service">
         <div className="space-y-3">
@@ -524,7 +609,7 @@ export function NewJobForm({
         saveLabel={jobId ? "Update job" : "Save job"}
         menuItems={[
           {
-            label: "Send email & text",
+            label: schedule ? "Send Job Confirmation" : "Send email & text",
             icon: <Mail size={18} />,
             onClick: () => void submit("send"),
           },

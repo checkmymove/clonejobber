@@ -6,7 +6,9 @@ import { listTeam } from "@/lib/team/queries";
 import { listCatalog } from "@/lib/products/queries";
 import { getJobIdForQuote, getJobPrefillFromQuote } from "@/lib/jobs/queries";
 import { isUuid } from "@/lib/funnel/validation";
-import { penceToInput, todayLondonInput } from "@/lib/format";
+import { penceToInput, toDateInput, todayLondonInput } from "@/lib/format";
+import { parseMoveClock } from "@/lib/funnel/engine";
+import { estimatedMinutes } from "@/lib/jobs/visit-kinds";
 import { getQuoteDetail } from "@/lib/quotes/queries";
 import { quoteSnapshotFromDetail } from "@/lib/quotes/edit-snapshot";
 import { getRequestDetail } from "@/lib/requests/queries";
@@ -73,13 +75,27 @@ export default async function NovoServicoPage({
         </div>
       </div>
     );
+    // Same Schedule box as the job page: packing inherits the request's date and time
+    // (as on the job, the quote's move date when set), the removal service is set by hand.
+    const moveVisit = prefill.visits[0];
+    const client = clients.find((c) => c.id === prefill.clientId);
+    const schedule = {
+      packing: Boolean(linkedRequest?.needsPacking),
+      defaults: {
+        date: (moveVisit && !moveVisit.later ? moveVisit.date : "") || toDateInput(request?.move_date ?? null) || "",
+        start: moveVisit?.start || parseMoveClock(request?.move_time ?? ""),
+        durationMinutes: estimatedMinutes(request?.estimated_hours ?? []),
+      },
+      jobLabel: `${client ? `${client.first_name} ${client.last_name}`.trim() : "Client"} - ${prefill.title || "Job"}`,
+    };
     return (
       <div className="min-h-[calc(100dvh-6.5rem)] rounded-2xl bg-white px-6 py-8 sm:px-10">
         <div>
           <NewJobForm
             clients={clients}
-            team={team}
+            team={team.filter((m) => m.active).map((m) => ({ id: m.id, name: m.name }))}
             catalog={catalog}
+            schedule={schedule}
             quoteId={prefill.quoteId}
             requestId={prefill.requestId}
             initialClientId={prefill.clientId}

@@ -44,7 +44,7 @@ import { JobExpensesCard } from "@/components/jobs/job-expenses-card";
 import { listJobExpenses } from "@/lib/expenses/queries";
 import { JobScheduleCard } from "@/components/jobs/job-schedule-card";
 import { parseMoveClock } from "@/lib/funnel/engine";
-import { isPackingVisit } from "@/lib/jobs/visit-kinds";
+import { estimatedMinutes, isPackingVisit } from "@/lib/jobs/visit-kinds";
 import { LineItemsInlineCard } from "@/components/funnel/line-items-inline-card";
 import { listProducts } from "@/lib/products/queries";
 import { COMPANY_SLUG, getCompanyId } from "@/lib/company";
@@ -56,13 +56,6 @@ function visitTime(v: JobVisit): string {
   if (v.later || !v.visit_date) return "Unscheduled";
   if (v.anytime || !v.start_time) return `${formatDateNumericLondon(v.visit_date)} · Anytime`;
   return `${formatDateNumericLondon(v.visit_date)} · ${v.start_time}${v.end_time ? `–${v.end_time}` : ""}`;
-}
-
-/** Estimated duration set on the request ("5" hours → 300 minutes); undefined when none is numeric. */
-function estimatedMinutes(hours: string[]): number | undefined {
-  const value = hours.map((h) => h.trim()).find((h) => /^\d+(\.\d+)?$/.test(h));
-  const minutes = value ? Math.round(Number(value) * 60) : 0;
-  return minutes > 0 ? minutes : undefined;
 }
 
 export default async function ServicoDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -197,7 +190,8 @@ export default async function ServicoDetailPage({ params }: { params: Promise<{ 
           }))}
           team={team.filter((m) => m.active).map((m) => ({ id: m.id, name: m.name }))}
           defaults={{
-            date: j.move_date ?? today,
+            // Packing inherits the request date and time; the removal is set by hand.
+            date: j.move_date ?? "",
             start: parseMoveClock(j.move_time),
             // Estimated hours from the request (e.g. 5 → end time = start + 5h).
             durationMinutes: estimatedMinutes(request?.estimated_hours ?? []),
