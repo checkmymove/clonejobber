@@ -36,6 +36,8 @@ Fonte: conta Jobber da Moving London observada em 14 out 2026 (páginas, DOM e r
 
 **Novo pagamento** (`/payments/new?clientId=&invoiceId=`): Payment method (Jobber Payments: cartão; payment record: Other, Bank transfer, Cash, Check, Credit/debit card, PayPal), Transaction Date, Reference #, Details. Depois "Outstanding invoices" com checkbox e Enter Payment por invoice, e o Account balance. Botões Cancel, Save and Email Receipt e Save.
 
+**Detalhe** (`/payments/:id`, observado a 2026-12-09): ícone da carteira + estado (Succeeded) e, à direita, More (Download PDF, Delete) e Send Receipt. Valor grande com lápis ("Edit payment amount": campo Amount inline com Save). Cartão do cliente em largura total: nome + ponto de estado, morada em duas linhas, telefone e e-mail a verde sublinhados, menu "…" com View client profile e Edit client details. Separador e secção **Details** sem caixa, com lápis ("Edit payment details"): Transaction date · Method · Reference number em três colunas, depois Details e Applied to (links para Quote/Invoice). Em edição: data com calendário, Method em select, Reference em input, Details em textarea, Cancel e Save. Sem Collection/Delivery, inventário ou histórico do funil.
+
 **Lista** (`/payments`): Upcoming payouts, Invoice payment time, Invoices paid on time (60 dias). Tabela Client + documento · Payment date · Payment status · Method · Payout date · Amount. Filtros Status, Method e Date. Separador Payouts e página de disputas (só para Jobber Payments).
 
 **Detalhe**: estado, valor, cliente, Transaction date, Method, Reference number, Details, Applied to. More: Download PDF, Delete. Botão Send Receipt.
