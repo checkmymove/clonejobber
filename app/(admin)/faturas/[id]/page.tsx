@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { formatDateNumericLondon, formatGBP, penceToInput } from "@/lib/format";
 import { getInvoiceDetail } from "@/lib/invoices/queries";
 import { INVOICE_STATUS_META } from "@/lib/invoices/status";
-import { listInvoicePayments } from "@/lib/payments/queries";
+import { getQuoteDeposits, listInvoicePayments } from "@/lib/payments/queries";
 import { paymentMethodLabel } from "@/lib/payments/constants";
 import { getClientFinancials } from "@/lib/clients/crm-queries";
 import { SentCard } from "@/components/funnel/sent-card";
@@ -40,12 +40,13 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const inv = await getInvoiceDetail(id);
   if (!inv) notFound();
 
-  const [payments, financials, request, client, companyId] = await Promise.all([
+  const [payments, financials, request, client, companyId, deposits] = await Promise.all([
     listInvoicePayments(id),
     getClientFinancials(inv.client_id),
     inv.linked_request_id ? getRequestDetail(inv.linked_request_id) : null,
     getClientContact(inv.client_id),
     getCompanyId(),
+    inv.deposit_quote_id ? getQuoteDeposits(inv.deposit_quote_id) : null,
   ]);
   if (!client) notFound();
   const services = companyId ? await getActiveServices(companyId) : [];
@@ -130,7 +131,26 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         ) : null}
 
         {inv.status !== "cancelled" ? (
-          <LineItemsInlineCard kind="invoice" id={inv.id} lines={inv.lines} totals={totals} catalog={catalog} />
+          <LineItemsInlineCard
+            kind="invoice"
+            id={inv.id}
+            lines={inv.lines}
+            totals={totals}
+            catalog={catalog}
+            adjust={{
+              discount: inv.discount,
+              tax: inv.tax,
+              // Deposits collected are listed with the payments below, not twice.
+              deposits: deposits ? { ...deposits, deposits: [] } : null,
+              invoice: {
+                payments,
+                paid: inv.paid,
+                badDebt: inv.bad_debt_amount ?? 0,
+                balance: inv.balance,
+                accountBalance: financials.balancePence,
+              },
+            }}
+          />
         ) : (
           <LineItemsCard lines={inv.lines} totals={totals} />
         )}

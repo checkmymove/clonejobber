@@ -824,7 +824,7 @@ function priceLines(lines: LineInput[], discount: number, tax: number): LinesOnl
   return { ok: true, parsed, subtotal, total: totals.total };
 }
 
-/** Discount, tax (pence) and the quote's required deposit, set in the job's totals box. */
+/** Discount, tax (pence) and the quote's required deposit, set in the job or invoice totals box. */
 export type JobAdjustments = { discount?: number; tax?: number; deposit?: number };
 
 /**
@@ -882,18 +882,34 @@ export async function updateInvoiceLines(
   companyId: string,
   invoiceId: string,
   lines: LineInput[],
+  adjust: JobAdjustments = {},
 ): Promise<ActionResult> {
   const rows = await db`
-    select id, number, status, discount, tax from invoices
-    where id = ${invoiceId} and company_id = ${companyId} for update
+    select i.id, i.number, i.status, i.discount, i.tax, coalesce(i.quote_id, j.quote_id) as deposit_quote_id
+    from invoices i left join jobs j on j.id = i.job_id
+    where i.id = ${invoiceId} and i.company_id = ${companyId} for update of i
   `;
   if (!rows[0]) return { ok: false, message: "Invoice not found" };
   if (rows[0].status === "cancelled") return { ok: false, message: "A voided invoice cannot be edited." };
-  const priced = priceLines(lines, rows[0].discount, rows[0].tax);
+  const valid = (n: number | undefined) => n === undefined || (Number.isInteger(n) && n >= 0);
+  if (!valid(adjust.discount) || !valid(adjust.tax) || !valid(adjust.deposit)) {
+    return { ok: false, message: "Amounts must be zero or more." };
+  }
+  const discount = adjust.discount ?? rows[0].discount;
+  const tax = adjust.tax ?? rows[0].tax;
+  const priced = priceLines(lines, discount, tax);
   if (!("parsed" in priced)) return { ok: false, message: priced.message, errors: priced.errors };
   await db`
-    update invoices set subtotal = ${priced.subtotal}, total = ${priced.total}, updated_at = now() where id = ${invoiceId}
+    update invoices set subtotal = ${priced.subtotal}, discount = ${discount}, tax = ${tax},
+      total = ${priced.total}, updated_at = now()
+    where id = ${invoiceId}
   `;
+  if (adjust.deposit !== undefined && rows[0].deposit_quote_id) {
+    await db`
+      update quotes set deposit = ${adjust.deposit}, updated_at = now()
+      where id = ${rows[0].deposit_quote_id} and company_id = ${companyId}
+    `;
+  }
   await db`delete from invoice_line_items where invoice_id = ${invoiceId}`;
   for (let i = 0; i < priced.parsed.length; i++) {
     const l = priced.parsed[i];

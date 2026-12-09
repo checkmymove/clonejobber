@@ -16,6 +16,7 @@ import {
   updateInvoiceDocument,
   updateInvoiceLines,
   type ActionResult,
+  type JobAdjustments,
 } from "@/lib/funnel/engine";
 import type { InvoiceInput } from "@/lib/funnel/validation";
 import type { LineInput } from "@/lib/funnel/money";
@@ -217,6 +218,11 @@ export async function saveInvoiceNotes(invoiceId: string, notes: string): Promis
 }
 
 /** Product / Service pencil on the invoice page: lines changed in place, balance follows. */
-export async function saveInvoiceLinesAction(invoiceId: string, lines: LineInput[]): Promise<ActionResult> {
-  return runLifecycle(invoiceId, (tx, companyId) => updateInvoiceLines(tx, companyId, invoiceId, lines));
+/** Product / Service pencil on the invoice page: lines, discount, tax and deposit changed in place. */
+export async function saveInvoiceLinesAction(
+  invoiceId: string,
+  lines: LineInput[],
+  adjust: JobAdjustments = {},
+): Promise<ActionResult> {
+  return runLifecycle(invoiceId, (tx, companyId) => updateInvoiceLines(tx, companyId, invoiceId, lines, adjust));
 }

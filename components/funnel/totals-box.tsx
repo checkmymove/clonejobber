@@ -34,7 +34,10 @@ export function TotalsBox({
   onCommit,
   taxLabel = "Tax",
   readOnly = false,
+  after,
 }: {
+  /** Rows under the deposit (invoice: payments, bad debt, balances). */
+  after?: ReactNode;
   /** Values only, nothing clickable (job Product / Service outside edit mode). */
   readOnly?: boolean;
   subtotal: number;
@@ -214,6 +217,7 @@ export function TotalsBox({
           {row("outstanding", "Outstanding deposit", formatGBP(outstanding))}
         </>
       ) : null}
+      {after}
       {pending ? <p className="mt-2 px-3 text-sm text-ink-mute">Saving…</p> : null}
       {error ? <p className="mt-2 px-3 text-sm font-semibold text-rose-700">{error}</p> : null}
     </div>

@@ -7,7 +7,9 @@ import { InlineEditCard, LineFields, newDraftLine, type DraftLine } from "@/comp
 import { LineItemsTable, TotalsList, type TotalRow } from "@/components/funnel/document-cards";
 import { AddLineItemButton, type CatalogItem } from "@/components/quotes/quote-inline-cards";
 import { TotalsBox, type TotalsDeposits } from "@/components/funnel/totals-box";
-import { penceToInput } from "@/lib/format";
+import Link from "next/link";
+import { formatDateNumericLondon, formatGBP, penceToInput } from "@/lib/format";
+import { paymentMethodLabel } from "@/lib/payments/constants";
 import { parseGbpToPence, type ParsedLine } from "@/lib/funnel/money";
 import { saveInvoiceLinesAction } from "@/lib/invoices/actions";
 import { saveJobLinesAction } from "@/lib/jobs/actions";
@@ -32,6 +34,47 @@ function draftSubtotal(lines: DraftLine[]): number {
 
 type Adjust = { discount: number; tax: number; deposit: number };
 
+/** Invoice rows under the totals: payments received, bad debt and the balances. */
+export type InvoiceTotalsExtra = {
+  payments: { payment_id: string; kind: string; method: string; amount: number; paid_on: string }[];
+  paid: number;
+  badDebt: number;
+  /** Saved balance, shown outside edit mode. */
+  balance: number;
+  accountBalance: number;
+};
+
+function InvoiceRows({ extra, balance }: { extra: InvoiceTotalsExtra; balance: number }) {
+  const rowClass = "flex min-h-10 items-center justify-between gap-4 px-3 py-1.5 text-ink-soft";
+  return (
+    <>
+      {extra.payments.map((p) => (
+        <div key={p.payment_id} className={rowClass}>
+          <Link href={`/pagamentos/${p.payment_id}`} className="text-accent underline">
+            {p.kind === "deposit" ? "Deposit collected" : "Payment"} · {formatDateNumericLondon(p.paid_on)} ·{" "}
+            {paymentMethodLabel(p.method)}
+          </Link>
+          <span className="font-semibold text-ink">-{formatGBP(p.amount)}</span>
+        </div>
+      ))}
+      {extra.badDebt ? (
+        <div className={rowClass}>
+          <span>Bad debt</span>
+          <span className="font-semibold text-ink">-{formatGBP(extra.badDebt)}</span>
+        </div>
+      ) : null}
+      <div className="my-1 flex min-h-10 items-center justify-between gap-4 rounded-lg bg-[#f6f7f8] px-3 py-1.5 font-semibold text-ink">
+        <span>Invoice balance</span>
+        <span>{formatGBP(balance)}</span>
+      </div>
+      <div className={rowClass}>
+        <span>Account balance</span>
+        <span className="font-semibold text-ink">{formatGBP(extra.accountBalance)}</span>
+      </div>
+    </>
+  );
+}
+
 /**
  * Product / Service on the job and invoice pages. The pencil opens quantity, price and
  * description right here (the timer never changes them), so 5h quoted can become 8h
@@ -48,7 +91,7 @@ export function LineItemsInlineCard({
   adjust,
 }: {
   /** Job: discount and tax (pence) and the quote's deposits, editable under the lines. */
-  adjust?: { discount: number; tax: number; deposits: TotalsDeposits | null };
+  adjust?: { discount: number; tax: number; deposits: TotalsDeposits | null; invoice?: InvoiceTotalsExtra };
   kind: "job" | "invoice";
   id: string;
   lines: ParsedLine[];
@@ -86,18 +129,14 @@ export function LineItemsInlineCard({
       }}
       onSave={() => {
         const input = draft.map((l) => ({ name: l.name, description: l.description, qty: l.qty, unitPrice: l.price }));
-        if (kind === "invoice") return saveInvoiceLinesAction(id, input);
-        return saveJobLinesAction(
-          id,
-          input,
-          adjustDraft
-            ? {
-                discount: adjustDraft.discount,
-                tax: adjustDraft.tax,
-                deposit: adjust?.deposits ? adjustDraft.deposit : undefined,
-              }
-            : {},
-        );
+        const changes = adjustDraft
+          ? {
+              discount: adjustDraft.discount,
+              tax: adjustDraft.tax,
+              deposit: adjust?.deposits ? adjustDraft.deposit : undefined,
+            }
+          : {};
+        return kind === "invoice" ? saveInvoiceLinesAction(id, input, changes) : saveJobLinesAction(id, input, changes);
       }}
       footer={(start) => <AddLineItemButton onClick={() => addLine(start)} />}
       view={
@@ -112,6 +151,7 @@ export function LineItemsInlineCard({
                 tax={adjust.tax}
                 taxLabel="Tax (VAT)"
                 deposits={adjust.deposits}
+                after={adjust.invoice ? <InvoiceRows extra={adjust.invoice} balance={adjust.invoice.balance} /> : null}
               />
             </div>
           ) : (
@@ -134,6 +174,18 @@ export function LineItemsInlineCard({
               setAdjustDraft({ ...adjustDraft, ...patch });
               return { ok: true };
             }}
+            after={
+              adjust.invoice ? (
+                <InvoiceRows
+                  extra={adjust.invoice}
+                  // What the balance becomes with the new total (before Save).
+                  balance={Math.max(
+                    0,
+                    draftSubtotal(draft) - adjustDraft.discount + adjustDraft.tax - adjust.invoice.paid - adjust.invoice.badDebt,
+                  )}
+                />
+              ) : null
+            }
           />
         </div>
       ) : null}

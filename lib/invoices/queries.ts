@@ -27,6 +27,8 @@ export interface InvoiceRow {
 export interface InvoiceDetail extends InvoiceRow {
   job_id: string | null;
   quote_id: string | null;
+  /** Quote holding the required deposit: the invoice's own, else its job's. */
+  deposit_quote_id?: string | null;
   quote_number: string | null;
   linked_request_id: string | null;
   message: string;
@@ -91,6 +93,7 @@ export async function getInvoiceDetail(id: string): Promise<InvoiceDetail | null
            j.number as job_number,
            q.number as quote_number,
            coalesce(j.request_id, q.request_id, jq.request_id) as linked_request_id,
+           coalesce(i.quote_id, j.quote_id) as deposit_quote_id,
            coalesce((select sum(a.amount) from payment_allocations a
                      where a.invoice_id = i.id), 0)::int as paid
     from invoices i
