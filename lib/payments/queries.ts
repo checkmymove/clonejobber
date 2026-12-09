@@ -24,6 +24,11 @@ export interface PaymentDetail extends PaymentRow {
   client_email: string;
   client_phone: string;
   client_address: string;
+  /** Funnel documents the payment belongs to (through its quote or first invoice). */
+  linked_request_id: string | null;
+  linked_quote_id: string | null;
+  linked_job_id: string | null;
+  linked_invoice_id: string | null;
   allocations: {
     invoice_id: string;
     number: string;
@@ -115,7 +120,7 @@ export async function getPaymentDetail(id: string): Promise<PaymentDetail | null
   `;
   const row = rows[0];
   if (!row) return null;
-  const [allocations, address] = await Promise.all([
+  const [allocations, address, links] = await Promise.all([
     sql<PaymentDetail["allocations"]>`
       select a.invoice_id, i.number, a.amount, i.total, i.balance, i.status
       from payment_allocations a join invoices i on i.id = a.invoice_id
@@ -128,11 +133,32 @@ export async function getPaymentDetail(id: string): Promise<PaymentDetail | null
       order by is_billing desc, is_primary desc, created_at
       limit 1
     `,
+    sql<{ request_id: string | null; quote_id: string | null; job_id: string | null; invoice_id: string | null }[]>`
+      select coalesce(q.request_id, j.request_id, iq.request_id, jq.request_id) as request_id,
+             coalesce(p.quote_id, i.quote_id, j.quote_id) as quote_id,
+             coalesce(i.job_id, (select qj.id from jobs qj where qj.quote_id = p.quote_id order by qj.created_at limit 1)) as job_id,
+             i.id as invoice_id
+      from payments p
+      left join quotes q on q.id = p.quote_id
+      left join payment_allocations a on a.payment_id = p.id
+      left join invoices i on i.id = a.invoice_id
+      left join jobs j on j.id = i.job_id
+      left join quotes iq on iq.id = i.quote_id
+      left join quotes jq on jq.id = j.quote_id
+      where p.id = ${id}
+      order by i.number
+      limit 1
+    `,
   ]);
+  const link = links[0];
   return {
     ...row,
     paid_on: toDateInput(row.paid_on),
     client_address: address[0]?.line ?? "",
+    linked_request_id: link?.request_id ?? null,
+    linked_quote_id: link?.quote_id ?? null,
+    linked_job_id: link?.job_id ?? null,
+    linked_invoice_id: link?.invoice_id ?? null,
     allocations,
     invoices: allocations.map((a) => ({ id: a.invoice_id, number: a.number })),
   };

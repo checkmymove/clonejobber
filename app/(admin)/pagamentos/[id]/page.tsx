@@ -5,7 +5,20 @@ import { getPaymentDetail } from "@/lib/payments/queries";
 import { PAYMENT_KIND_LABEL, PAYMENT_STATUS_LABEL } from "@/lib/payments/constants";
 import { PaymentDetailsCard, PaymentHeaderActions } from "@/components/payments/payment-actions";
 import { StatusPill } from "@/components/funnel/list-kit";
-import { CardTitle, ClientBox } from "@/components/funnel/document-cards";
+import { CardTitle } from "@/components/funnel/document-cards";
+import { ClientContactCard } from "@/components/funnel/client-contact-card";
+import { FunnelHistoryCard } from "@/components/funnel/funnel-history-card";
+import {
+  PackingServiceCard,
+  RemovalServiceCard,
+  RequestInventoryCard,
+  RequestLocationCard,
+} from "@/components/requests/request-inline-cards";
+import { getClientContact } from "@/lib/clients/queries";
+import { getCompanyId } from "@/lib/company";
+import { getRequestDetail } from "@/lib/requests/queries";
+import { getActiveServices } from "@/lib/requests/company";
+import { hasRemovalService, requestSnapshotFromDetail } from "@/lib/requests/edit-snapshot";
 import { Card, PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +27,14 @@ export default async function PagamentoDetailPage({ params }: { params: Promise<
   const { id } = await params;
   const p = await getPaymentDetail(id);
   if (!p) notFound();
+  const [client, request, companyId] = await Promise.all([
+    getClientContact(p.client_id),
+    p.linked_request_id ? getRequestDetail(p.linked_request_id) : null,
+    getCompanyId(),
+  ]);
+  if (!client) notFound();
+  const services = request && companyId ? await getActiveServices(companyId) : [];
+  const snapshot = request ? requestSnapshotFromDetail(request) : null;
   const kind = PAYMENT_KIND_LABEL[p.kind] ?? p.kind;
   const unallocated = p.amount - p.allocations.reduce((s, a) => s + a.amount, 0);
 
@@ -47,14 +68,7 @@ export default async function PagamentoDetailPage({ params }: { params: Promise<
       </div>
 
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-        <ClientBox
-          clientId={p.client_id}
-          name={p.client_name}
-          address={p.client_address}
-          addressLabel="Billing address"
-          phone={p.client_phone}
-          email={p.client_email}
-        />
+        <ClientContactCard client={client} address={p.client_address} addressLabel="Billing address" />
         <PaymentDetailsCard
           paymentId={p.id}
           method={p.method}
@@ -63,7 +77,17 @@ export default async function PagamentoDetailPage({ params }: { params: Promise<
           details={p.details}
         />
 
-        <Card className="h-fit p-5 xl:col-span-2">
+        {snapshot && request ? (
+          <>
+            <RequestLocationCard title="Collection Information" snapshot={snapshot} kind="pickup" />
+            <RequestLocationCard title="Delivery Information" snapshot={snapshot} kind="delivery" />
+            <PackingServiceCard snapshot={snapshot} />
+            {hasRemovalService(snapshot) ? <RemovalServiceCard snapshot={snapshot} services={services} /> : null}
+            <RequestInventoryCard snapshot={snapshot} files={request.files} />
+          </>
+        ) : null}
+
+        <Card className="h-fit p-5">
           <CardTitle>Applied to</CardTitle>
           <div className="overflow-x-auto">
             <table className="w-full fit-table text-left text-sm">
@@ -111,6 +135,14 @@ export default async function PagamentoDetailPage({ params }: { params: Promise<
             </p>
           ) : null}
         </Card>
+        <FunnelHistoryCard
+          clientId={p.client_id}
+          requestId={p.linked_request_id}
+          quoteId={p.linked_quote_id}
+          jobId={p.linked_job_id}
+          invoiceId={p.linked_invoice_id}
+          currentId={p.id}
+        />
       </div>
     </div>
   );
