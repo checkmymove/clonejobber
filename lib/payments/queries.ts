@@ -135,7 +135,8 @@ export async function getPaymentDetail(id: string): Promise<PaymentDetail | null
     sql<{ line: string; line1: string; line2: string }[]>`
       select concat_ws(', ', nullif(address_line, ''), nullif(city, ''), nullif(postcode, '')) as line,
              address_line as line1,
-             concat_ws(' ', nullif(city, ''), nullif(postcode, '')) as line2
+             concat_ws(' ', nullif(concat_ws(', ', nullif(city, ''), nullif(country, '')), ''),
+                       nullif(postcode, '')) as line2
       from client_addresses where client_id = ${row.client_id}
       order by is_billing desc, is_primary desc, created_at
       limit 1
