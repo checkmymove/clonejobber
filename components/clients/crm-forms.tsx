@@ -251,7 +251,7 @@ export function PropertyForm({
       <Message state={state} />
       <Actions
         pending={pending}
-        label={d ? "Update property" : "Create property"}
+        label={d?.id ? "Update property" : "Create property"}
         extra={
           deleteAction ? (
             <button

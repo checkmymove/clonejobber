@@ -65,6 +65,7 @@ import {
   getClientBilling,
   getClientSchedule,
   getRecentPricing,
+  getRequestProperties,
   type ScheduleKind,
   type ScheduleRow,
 } from "@/lib/clients/detail-queries";
@@ -317,6 +318,9 @@ export default async function ClientDetailPage({
     getCompanyName(),
   ]);
 
+  // Addresses from the client's requests (collection / delivery) not yet saved as properties.
+  const requestProps = tab === "info" ? await getRequestProperties(id, properties) : [];
+
   const fullName = `${c.title ? c.title + " " : ""}${c.first_name} ${c.last_name}`.trim();
   const base = `/clientes/${id}`;
   /** Current URL with some params changed (empty values dropped). */
@@ -489,7 +493,7 @@ export default async function ClientDetailPage({
                         </DialogButton>
                       }
                     />
-                    {properties.length === 0 ? (
+                    {properties.length === 0 && requestProps.length === 0 ? (
                       <p className={cn("border-t border-[#dadfe2] px-4 py-4 text-sm", soft)}>No properties yet.</p>
                     ) : null}
                     {properties.map((p) => {
@@ -536,6 +540,78 @@ export default async function ClientDetailPage({
                               ) : null}
                             </dl>
                           ) : null}
+                        </div>
+                      );
+                    })}
+                    {requestProps.map((r) => {
+                      const kindLabel = `${r.kind === "pickup" ? "Collection" : "Delivery"}${r.position > 0 ? ` ${r.position + 1}` : ""}`;
+                      const details: [string, string][] = [
+                        ["Floor", r.floor || "—"],
+                        ["Lift", r.hasLift ? "Yes" : "No"],
+                        ["Parking", r.parking || "—"],
+                        ["Bedrooms", String(r.bedrooms)],
+                      ];
+                      return (
+                        <div key={r.key} className="border-t border-[#dadfe2]">
+                          <div className="flex items-center justify-between gap-3 py-2 pl-4 pr-4">
+                            <h5 className={cn("min-w-0 text-sm font-bold", ink)}>
+                              {[r.address, r.postcode].filter(Boolean).join(", ")}
+                              <span
+                                className={cn(
+                                  "ml-2 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                                  r.kind === "pickup" ? "bg-[#fdf3dc] text-[#5c4300]" : "bg-[#e5eefa] text-[#173d7a]",
+                                )}
+                              >
+                                {kindLabel}
+                              </span>
+                            </h5>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <a
+                                href={mapLink({ address_line: r.address, city: "", postcode: r.postcode })}
+                                target="_blank"
+                                rel="noreferrer"
+                                aria-label="View on map"
+                                className={ghostButton}
+                              >
+                                <MapPin size={20} />
+                              </a>
+                              <DialogButton title="Save as property" ariaLabel="Save as property" className={ghostButton} label={<Pencil size={19} />}>
+                                <PropertyForm
+                                  action={addProperty.bind(null, id)}
+                                  defaults={{
+                                    id: "",
+                                    label: r.kind === "pickup" ? "Collection" : "Delivery",
+                                    address_line: r.address,
+                                    street_2: "",
+                                    city: "",
+                                    county: "",
+                                    postcode: r.postcode,
+                                    country: "United Kingdom",
+                                    tax_rate: null,
+                                    instructions: details.map(([k, v]) => `${k}: ${v}`).join(" · "),
+                                    is_primary: properties.length === 0,
+                                    is_billing: false,
+                                    latitude: null,
+                                    longitude: null,
+                                  }}
+                                />
+                              </DialogButton>
+                            </div>
+                          </div>
+                          <dl className="grid grid-cols-2 gap-x-4 px-4 pb-3 md:grid-cols-4">
+                            {details.map(([k, v]) => (
+                              <div key={k} className="py-1.5 text-sm">
+                                <dt className={soft}>{k}</dt>
+                                <dd className={text}>{v}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                          <p className={cn("px-4 pb-3 text-xs", soft)}>
+                            From{" "}
+                            <Link href={`/solicitacoes/${r.requestId}`} className="font-semibold text-[#388523] hover:underline">
+                              Request {shortRef(r.requestNumber)}
+                            </Link>
+                          </p>
                         </div>
                       );
                     })}
