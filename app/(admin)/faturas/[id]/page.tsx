@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatDateNumericLondon, formatGBP, penceToInput } from "@/lib/format";
 import { getInvoiceDetail } from "@/lib/invoices/queries";
-import { INVOICE_STATUS_META, paymentTermsLabel } from "@/lib/invoices/status";
+import { INVOICE_STATUS_META } from "@/lib/invoices/status";
 import { listInvoicePayments } from "@/lib/payments/queries";
 import { paymentMethodLabel } from "@/lib/payments/constants";
 import { getClientFinancials } from "@/lib/clients/crm-queries";
@@ -28,9 +28,7 @@ import { NotesCard } from "@/components/funnel/notes-card";
 import { StatusPill } from "@/components/funnel/list-kit";
 import {
   CardTitle,
-  DetailRows,
   LineItemsCard,
-  dateOrDash,
   type TotalRow,
 } from "@/components/funnel/document-cards";
 import { Card, PageHeader } from "@/components/ui";
@@ -84,13 +82,6 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
     { label: "Account balance", value: formatGBP(financials.balancePence), muted: true },
   ];
 
-  const statusDate: [string, string][] = [];
-  if (inv.status === "paid" && inv.paid_at) {
-    statusDate.push([inv.closed_at ? "Closed" : "Paid", dateOrDash(inv.paid_at)]);
-  }
-  if (inv.status === "bad_debt" && inv.closed_at) statusDate.push(["Bad debt", dateOrDash(inv.closed_at)]);
-  if (inv.voided_at) statusDate.push(["Voided", dateOrDash(inv.voided_at)]);
-
   return (
     <div>
       <PageHeader
@@ -137,38 +128,6 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
             {hasRemovalService(snapshot) ? <RemovalServiceCard snapshot={snapshot} services={services} /> : null}
           </>
         ) : null}
-
-        <DetailRows
-          title="Invoice details"
-          rows={[
-            ["Invoice #", inv.number],
-            [
-              "Invoice for",
-              inv.job_id ? (
-                <Link href={`/servicos/${inv.job_id}`} className="text-accent underline">
-                  Job {inv.job_number}
-                </Link>
-              ) : (
-                "—"
-              ),
-            ],
-            ...(inv.quote_id
-              ? ([
-                  [
-                    "From quote",
-                    <Link key="q" href={`/cotacoes/${inv.quote_id}`} className="text-accent underline">
-                      {inv.quote_number}
-                    </Link>,
-                  ],
-                ] as [string, React.ReactNode][])
-              : []),
-            ["Issued", inv.status === "draft" ? "Not sent yet" : dateOrDash(inv.issued_on)],
-            ["Payment terms", paymentTermsLabel(inv.payment_terms)],
-            ["Due date", inv.status === "draft" ? "—" : dateOrDash(inv.due_on)],
-            ...(inv.sent_at ? ([["Sent", dateOrDash(inv.sent_at)]] as [string, string][]) : []),
-            ...statusDate,
-          ]}
-        />
 
         {inv.status !== "cancelled" ? (
           <LineItemsInlineCard kind="invoice" id={inv.id} lines={inv.lines} totals={totals} catalog={catalog} />
