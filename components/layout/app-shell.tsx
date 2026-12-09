@@ -186,6 +186,19 @@ export function AppShell({
   const [now, setNow] = useState(0);
   // Detail pages (request, quote, job) put their title and buttons in the top bar.
   const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
+  // Height of the sticky top bar (taller with a page header in it), as --shell-top, so
+  // sticky titles inside the page sit right under it.
+  const topBarRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const bar = topBarRef.current;
+    if (!bar) return;
+    const root = document.documentElement;
+    const update = () => root.style.setProperty("--shell-top", `${Math.round(bar.getBoundingClientRect().height)}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
   const [pageHeaders, setPageHeaders] = useState(0);
   const hasPageHeader = pageHeaders > 0;
   const shellHeader = useMemo(
@@ -309,7 +322,7 @@ export function AppShell({
       </aside>
 
       <div className="lg:pl-[248px]">
-        <header className="sticky top-0 z-20 bg-canvas/90 backdrop-blur">
+        <header ref={topBarRef} className="sticky top-0 z-20 bg-canvas/90 backdrop-blur">
           <div className="flex h-16 items-center gap-3 px-4 lg:h-[76px] lg:px-6">
             <button
               type="button"

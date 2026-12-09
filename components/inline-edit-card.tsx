@@ -130,7 +130,7 @@ export function InlineEditCard({
         className={cn(
           "flex items-center justify-between gap-2",
           stickyHeader
-            ? cn("sticky top-16 z-10 -mx-5 -mt-2 rounded-t-2xl bg-card px-5 py-2 lg:top-[76px]", shown && "mb-1")
+            ? cn("sticky top-[var(--shell-top,64px)] z-10 -mx-5 -mt-2 rounded-t-2xl bg-card px-5 py-2", shown && "mb-1")
             : shown && "mb-3",
         )}
       >
