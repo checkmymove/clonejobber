@@ -16,6 +16,7 @@ import {
   persistJob,
   updateJobDocument,
   type ActionResult,
+  type JobAdjustments,
 } from "@/lib/funnel/engine";
 import type { JobInput } from "@/lib/funnel/validation";
 import type { LineInput } from "@/lib/funnel/money";
@@ -292,12 +293,19 @@ export async function completeVisitAction(
   return { ok: true, ...outcome };
 }
 
-/** Product / Service pencil on the job page: quantity and price changed in place. */
-export async function saveJobLinesAction(jobId: string, lines: LineInput[]): Promise<ActionResult> {
+/** Product / Service pencil on the job page: lines, discount, tax and deposit changed in place. */
+export async function saveJobLinesAction(
+  jobId: string,
+  lines: LineInput[],
+  adjust: JobAdjustments = {},
+): Promise<ActionResult> {
   await requireAdmin();
   const companyId = await getCompanyId();
   if (!companyId) return { ok: false, message: "Company not found." };
-  const result = await sql.begin((tx) => updateJobLines(tx, companyId, jobId, lines));
-  if (result.ok) refreshJob(jobId);
+  const result = await sql.begin((tx) => updateJobLines(tx, companyId, jobId, lines, adjust));
+  if (result.ok) {
+    refreshJob(jobId);
+    revalidatePath("/cotacoes");
+  }
   return result;
 }

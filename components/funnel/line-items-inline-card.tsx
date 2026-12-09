@@ -6,8 +6,9 @@ import { CardIcon } from "@/components/card-icon";
 import { InlineEditCard, LineFields, newDraftLine, type DraftLine } from "@/components/inline-edit-card";
 import { LineItemsTable, TotalsList, type TotalRow } from "@/components/funnel/document-cards";
 import { AddLineItemButton, type CatalogItem } from "@/components/quotes/quote-inline-cards";
+import { TotalsBox, type TotalsDeposits } from "@/components/funnel/totals-box";
 import { penceToInput } from "@/lib/format";
-import type { ParsedLine } from "@/lib/funnel/money";
+import { parseGbpToPence, type ParsedLine } from "@/lib/funnel/money";
 import { saveInvoiceLinesAction } from "@/lib/invoices/actions";
 import { saveJobLinesAction } from "@/lib/jobs/actions";
 
@@ -21,10 +22,21 @@ function toDraft(lines: ParsedLine[]): DraftLine[] {
   }));
 }
 
+/** Subtotal of the lines being edited, in pence. */
+function draftSubtotal(lines: DraftLine[]): number {
+  return lines.reduce((sum, l) => {
+    const qty = Number(l.qty.replace(",", ".")) || 0;
+    return sum + Math.round(qty * (parseGbpToPence(l.price) ?? 0));
+  }, 0);
+}
+
+type Adjust = { discount: number; tax: number; deposit: number };
+
 /**
  * Product / Service on the job and invoice pages. The pencil opens quantity, price and
  * description right here (the timer never changes them), so 5h quoted can become 8h
- * without leaving the page. Discount and tax stay as they are.
+ * without leaving the page. On the job, the totals box (as on the quote) sits under the
+ * lines while editing: Discount, Tax, Total and the deposit, saved with the lines.
  */
 export function LineItemsInlineCard({
   kind,
@@ -33,7 +45,10 @@ export function LineItemsInlineCard({
   totals,
   catalog = [],
   note,
+  adjust,
 }: {
+  /** Job: discount and tax (pence) and the quote's deposits, editable under the lines. */
+  adjust?: { discount: number; tax: number; deposits: TotalsDeposits | null };
   kind: "job" | "invoice";
   id: string;
   lines: ParsedLine[];
@@ -45,6 +60,12 @@ export function LineItemsInlineCard({
   const saved = useMemo(() => toDraft(lines), [lines]);
   const [draft, setDraft] = useState(saved);
   useEffect(() => setDraft(saved), [saved]);
+  const savedAdjust = useMemo<Adjust | null>(
+    () => (adjust ? { discount: adjust.discount, tax: adjust.tax, deposit: adjust.deposits?.required ?? 0 } : null),
+    [adjust?.discount, adjust?.tax, adjust?.deposits?.required],
+  );
+  const [adjustDraft, setAdjustDraft] = useState(savedAdjust);
+  useEffect(() => setAdjustDraft(savedAdjust), [savedAdjust]);
 
   // Like the quote: "Add line item" opens a blank line whose Service box lists the catalog.
   const addLine = (start: () => void) => {
@@ -58,10 +79,24 @@ export function LineItemsInlineCard({
       title="Product / Service"
       icon={<CardIcon icon={Receipt} tone="blue" boxed />}
       fitContent
-      onCancel={() => setDraft(saved)}
+      onCancel={() => {
+        setDraft(saved);
+        setAdjustDraft(savedAdjust);
+      }}
       onSave={() => {
         const input = draft.map((l) => ({ name: l.name, description: l.description, qty: l.qty, unitPrice: l.price }));
-        return kind === "job" ? saveJobLinesAction(id, input) : saveInvoiceLinesAction(id, input);
+        if (kind === "invoice") return saveInvoiceLinesAction(id, input);
+        return saveJobLinesAction(
+          id,
+          input,
+          adjustDraft
+            ? {
+                discount: adjustDraft.discount,
+                tax: adjustDraft.tax,
+                deposit: adjust?.deposits ? adjustDraft.deposit : undefined,
+              }
+            : {},
+        );
       }}
       footer={(start) => <AddLineItemButton onClick={() => addLine(start)} />}
       view={
@@ -73,6 +108,21 @@ export function LineItemsInlineCard({
     >
       {note ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{note}</p> : null}
       <LineFields lines={draft} onChange={setDraft} catalog={catalog} />
+      {adjustDraft && adjust ? (
+        <div className="ml-auto mt-4 w-full max-w-sm rounded-xl border border-line p-2">
+          <TotalsBox
+            subtotal={draftSubtotal(draft)}
+            discount={adjustDraft.discount}
+            tax={adjustDraft.tax}
+            taxLabel="Tax (VAT)"
+            deposits={adjust.deposits ? { ...adjust.deposits, required: adjustDraft.deposit } : null}
+            onCommit={(patch) => {
+              setAdjustDraft({ ...adjustDraft, ...patch });
+              return { ok: true };
+            }}
+          />
+        </div>
+      ) : null}
     </InlineEditCard>
   );
 }

@@ -2,18 +2,15 @@
 
 import { openPicker } from "@/components/date-field";
 import { TimeField, toTime24 } from "@/components/time-field";
-import Link from "next/link";
+import { TotalsBox } from "@/components/funnel/totals-box";
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Box, Calculator, CalendarDays, ChevronDown, Clock, FileText } from "lucide-react";
 import { CardIcon, CARD_TITLE } from "@/components/card-icon";
 import { Card } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { formatGBP, formatDateLondon, formatDateNumericLondon, penceToInput } from "@/lib/format";
-import { DEPOSIT_NOTE } from "@/lib/funnel/deposit";
-import { parseGbpToPence } from "@/lib/funnel/money";
+import { formatGBP, formatDateLondon, penceToInput } from "@/lib/format";
 import type { QuoteInput } from "@/lib/funnel/validation";
-import { paymentMethodLabel } from "@/lib/payments/constants";
 import type { QuoteDepositSummary } from "@/lib/payments/queries";
 import { saveQuoteInPlace } from "@/lib/quotes/actions";
 import { saveRequestInPlace } from "@/lib/requests/actions";
@@ -153,181 +150,34 @@ export function QuoteTermsCard({ snapshot }: { snapshot: QuoteEditSnapshot }) {
   );
 }
 
-/** Totals with the pencil for discount, tax and the required deposit. */
-type TotalsField = "discount" | "tax" | "total" | "deposit" | "outstanding";
-
-/**
- * Quote totals with no pencil: a click on Discount, Tax, Total, Required deposit or
- * Outstanding deposit turns that value into a field; Enter or leaving the field saves,
- * Esc cancels. Total is reached through the discount (Total = Subtotal − Discount + Tax);
- * Outstanding deposit sets the required deposit to what was collected plus the new amount.
- */
+/** Quote totals: Subtotal, Discount, Tax, Total and the deposit, each value saved on click (TotalsBox). */
 export function QuoteTotalsCard({ snapshot, deposits }: { snapshot: QuoteEditSnapshot; deposits: QuoteDepositSummary }) {
   const router = useRouter();
-  const [editing, setEditing] = useState<TotalsField | null>(null);
-  const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const outstanding = Math.max(0, deposits.required - deposits.collected);
-
-  const current: Record<TotalsField, number> = {
-    discount: snapshot.discountPence,
-    tax: snapshot.taxPence,
-    total: snapshot.total,
-    deposit: deposits.required,
-    outstanding,
-  };
-
-  function start(field: TotalsField) {
-    if (pending) return;
-    setError("");
-    setEditing(field);
-    setDraft(penceToInput(current[field]));
-  }
-
-  async function commit() {
-    if (!editing || pending) return;
-    const field = editing;
-    const pence = parseGbpToPence(draft);
-    if (pence == null) {
-      setError("Enter an amount in pounds, e.g. 250.00");
-      return;
-    }
-    if (pence === current[field]) {
-      setEditing(null);
-      return;
-    }
-    const patch: { discount?: string; tax?: string; deposit?: string } = {};
-    if (field === "discount") {
-      if (pence > snapshot.subtotal) return setError(`Discount cannot be more than the subtotal (${formatGBP(snapshot.subtotal)}).`);
-      patch.discount = penceToInput(pence);
-    } else if (field === "tax") {
-      patch.tax = penceToInput(pence);
-    } else if (field === "total") {
-      const discount = snapshot.subtotal + snapshot.taxPence - pence;
-      if (discount < 0) {
-        return setError(
-          `Total cannot be above ${formatGBP(snapshot.subtotal + snapshot.taxPence)}. To charge more, raise the prices in Product / Service.`,
-        );
-      }
-      if (discount > snapshot.subtotal) return setError(`Total cannot be below the tax (${formatGBP(snapshot.taxPence)}).`);
-      patch.discount = penceToInput(discount);
-    } else if (field === "deposit") {
-      patch.deposit = penceToInput(pence);
-    } else {
-      patch.deposit = penceToInput(deposits.collected + pence);
-    }
-    setPending(true);
-    setError("");
-    const result = await saveQuoteInPlace(snapshot.id, toQuoteInput(snapshot, patch));
-    setPending(false);
-    if (!result.ok) {
-      setError(result.message || Object.values(result.errors ?? {})[0] || "Could not save.");
-      return;
-    }
-    setEditing(null);
-    router.refresh();
-  }
-
-  function value(field: TotalsField, shown: string, strong = false) {
-    if (editing === field) {
-      return (
-        <input
-          autoFocus
-          inputMode="decimal"
-          aria-label={`New ${field}`}
-          disabled={pending}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onFocus={(e) => e.target.select()}
-          onBlur={() => void commit()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              void commit();
-            } else if (e.key === "Escape") {
-              setEditing(null);
-              setError("");
-            }
-          }}
-          className={cn(
-            "h-8 w-32 rounded-lg border border-accent bg-white px-2 text-right text-ink outline-none ring-2 ring-accent/20",
-            strong ? "text-base font-bold" : "text-sm font-semibold",
-          )}
-        />
-      );
-    }
-    return <span className={cn("text-ink", strong ? "font-bold" : "font-semibold")}>{shown}</span>;
-  }
-
-  /** One clickable row: hover shows it can be edited; a click opens the field. */
-  function row(field: TotalsField, label: ReactNode, shown: string, { strong = false } = {}) {
-    const isEditing = editing === field;
-    return (
-      <div
-        role={isEditing ? undefined : "button"}
-        tabIndex={isEditing ? undefined : 0}
-        title={isEditing ? undefined : "Click to edit"}
-        onClick={() => !isEditing && start(field)}
-        onKeyDown={(e) => {
-          if (!isEditing && (e.key === "Enter" || e.key === " ")) {
-            e.preventDefault();
-            start(field);
-          }
-        }}
-        className={cn(
-          "flex min-h-10 items-center justify-between gap-4 rounded-lg px-3 py-1.5 outline-none",
-          !isEditing && "cursor-pointer hover:bg-cream focus-visible:ring-2 focus-visible:ring-accent/30",
-          strong ? "my-1.5 border-y border-line py-2.5 text-base font-bold text-ink" : "text-ink-soft",
-        )}
-      >
-        <span>{label}</span>
-        {value(field, shown, strong)}
-      </div>
-    );
-  }
-
   return (
     <Card className="h-fit p-5">
       <div className="mb-3 flex items-center gap-3">
         <CardIcon icon={Calculator} tone="blue" />
         <h2 className={CARD_TITLE}>Quote totals</h2>
       </div>
-      <div className="text-sm">
-        <div
-          className="flex min-h-10 items-center justify-between gap-4 px-3 py-1.5 text-ink-soft"
-          title="Sum of the lines in Product / Service"
-        >
-          <span>Subtotal</span>
-          <span className="font-semibold text-ink">{formatGBP(snapshot.subtotal)}</span>
-        </div>
-        {row("discount", "Discount", snapshot.discountPence ? `-${formatGBP(snapshot.discountPence)}` : formatGBP(0))}
-        {row("tax", "Tax", formatGBP(snapshot.taxPence))}
-        {row("total", "Total", formatGBP(snapshot.total), { strong: true })}
-        {row(
-          "deposit",
-          deposits.required ? (
-            <>
-              Required deposit
-              <span className="block text-xs text-ink-mute">{DEPOSIT_NOTE}</span>
-            </>
-          ) : (
-            "Required deposit"
-          ),
-          formatGBP(deposits.required),
-        )}
-        {deposits.deposits.map((d) => (
-          <div key={d.id} className="flex min-h-10 items-center justify-between gap-4 px-3 py-1.5 text-ink-soft">
-            <Link href={`/pagamentos/${d.id}`} className="text-accent underline">
-              Deposit collected · {formatDateNumericLondon(d.paid_on)} · {paymentMethodLabel(d.method)}
-            </Link>
-            <span className="font-semibold text-ink">-{formatGBP(d.amount)}</span>
-          </div>
-        ))}
-        {row("outstanding", "Outstanding deposit", formatGBP(outstanding))}
-      </div>
-      {pending ? <p className="mt-2 px-3 text-sm text-ink-mute">Saving…</p> : null}
-      {error ? <p className="mt-2 px-3 text-sm font-semibold text-rose-700">{error}</p> : null}
+      <TotalsBox
+        subtotal={snapshot.subtotal}
+        discount={snapshot.discountPence}
+        tax={snapshot.taxPence}
+        deposits={deposits}
+        onCommit={async (patch) => {
+          const result = await saveQuoteInPlace(
+            snapshot.id,
+            toQuoteInput(snapshot, {
+              ...(patch.discount != null ? { discount: penceToInput(patch.discount) } : {}),
+              ...(patch.tax != null ? { tax: penceToInput(patch.tax) } : {}),
+              ...(patch.deposit != null ? { deposit: penceToInput(patch.deposit) } : {}),
+            }),
+          );
+          if (!result.ok) return { ok: false, message: result.message || Object.values(result.errors ?? {})[0] };
+          router.refresh();
+          return { ok: true };
+        }}
+      />
     </Card>
   );
 }

@@ -352,6 +352,7 @@ export default async function ServicoDetailPage({ params }: { params: Promise<{ 
             lines={j.lines}
             totals={totals}
             catalog={catalog}
+            adjust={{ discount: j.discount, tax: j.tax, deposits: deposits ?? null }}
             note={
               j.invoices.length
                 ? `This job already has ${j.invoices.map((i) => i.number).join(", ")}. Changing the lines here does not change the invoice; edit it on the invoice page too.`

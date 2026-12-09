@@ -824,17 +824,43 @@ function priceLines(lines: LineInput[], discount: number, tax: number): LinesOnl
   return { ok: true, parsed, subtotal, total: totals.total };
 }
 
-/** Job page Product / Service pencil: replaces the lines only, keeping discount and tax. */
-export async function updateJobLines(db: Db, companyId: string, jobId: string, lines: LineInput[]): Promise<ActionResult> {
+/** Discount, tax (pence) and the quote's required deposit, set in the job's totals box. */
+export type JobAdjustments = { discount?: number; tax?: number; deposit?: number };
+
+/**
+ * Job page Product / Service pencil: replaces the lines and, from the totals box under them,
+ * discount, tax and the required deposit (kept on the job's quote). Omitted values stay as they are.
+ */
+export async function updateJobLines(
+  db: Db,
+  companyId: string,
+  jobId: string,
+  lines: LineInput[],
+  adjust: JobAdjustments = {},
+): Promise<ActionResult> {
   const rows = await db`
-    select id, number, discount, tax from jobs where id = ${jobId} and company_id = ${companyId} for update
+    select id, number, discount, tax, quote_id from jobs where id = ${jobId} and company_id = ${companyId} for update
   `;
   if (!rows[0]) return { ok: false, message: "Job not found" };
-  const priced = priceLines(lines, rows[0].discount, rows[0].tax);
+  const valid = (n: number | undefined) => n === undefined || (Number.isInteger(n) && n >= 0);
+  if (!valid(adjust.discount) || !valid(adjust.tax) || !valid(adjust.deposit)) {
+    return { ok: false, message: "Amounts must be zero or more." };
+  }
+  const discount = adjust.discount ?? rows[0].discount;
+  const tax = adjust.tax ?? rows[0].tax;
+  const priced = priceLines(lines, discount, tax);
   if (!("parsed" in priced)) return { ok: false, message: priced.message, errors: priced.errors };
   await db`
-    update jobs set subtotal = ${priced.subtotal}, total = ${priced.total}, updated_at = now() where id = ${jobId}
+    update jobs set subtotal = ${priced.subtotal}, discount = ${discount}, tax = ${tax},
+      total = ${priced.total}, updated_at = now()
+    where id = ${jobId}
   `;
+  if (adjust.deposit !== undefined && rows[0].quote_id) {
+    await db`
+      update quotes set deposit = ${adjust.deposit}, updated_at = now()
+      where id = ${rows[0].quote_id} and company_id = ${companyId}
+    `;
+  }
   await db`delete from job_line_items where job_id = ${jobId}`;
   for (let i = 0; i < priced.parsed.length; i++) {
     const l = priced.parsed[i];
