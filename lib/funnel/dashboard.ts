@@ -52,7 +52,9 @@ export async function getDashboard(companySlug: string) {
   ]);
 
   const today = todayLondonInput();
-  const weekEnd = addDays(today, 7);
+  // Current week, Sunday to Saturday (e.g. Sun 6 – Sat 12): it turns over every Sunday.
+  const weekStart = addDays(today, -new Date(`${today}T12:00:00Z`).getUTCDay());
+  const weekEnd = addDays(weekStart, 6);
 
   // Same keys as the ?status= filters of each list, so a click shows exactly these rows.
   const requests = tally(requestRows, (r) => requestListStatus(r));
@@ -64,13 +66,14 @@ export async function getDashboard(companySlug: string) {
   const invoices = tally(invoiceRows, (i) => i.list_status, (i) => i.balance);
 
   const liveJobs = jobRows.filter((j) => j.status !== "cancelled");
-  const upcoming = liveJobs.filter((j) =>
-    j.visits.some((v) => v.status === "scheduled" && !v.later && v.date && v.date >= today && v.date <= weekEnd),
-  );
+  // Every visit of the week counts, the days already gone included, unless it was cancelled.
+  const inWeek = (v: (typeof liveJobs)[number]["visits"][number]) =>
+    v.status !== "cancelled" && !v.later && !!v.date && v.date >= weekStart && v.date <= weekEnd;
+  const upcoming = liveJobs.filter((j) => j.visits.some(inWeek));
   const upcomingJobs = upcoming.reduce((s, j) => s + j.total, 0);
   const nextVisit = (j: (typeof upcoming)[number]) =>
     j.visits
-      .filter((v) => v.status === "scheduled" && !v.later && v.date && v.date >= today && v.date <= weekEnd)
+      .filter(inWeek)
       .map((v) => v.date as string)
       .sort()[0];
   const upcomingList = upcoming
@@ -101,6 +104,7 @@ export async function getDashboard(companySlug: string) {
     upcomingJobs,
     upcomingCount: upcoming.length,
     upcomingList: upcomingList.slice(0, 3),
+    upcomingWeek: { from: weekStart, to: weekEnd },
     owingCount: owing.length,
   };
 }

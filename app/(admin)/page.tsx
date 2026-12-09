@@ -156,6 +156,7 @@ export default async function DashboardPage({
             upcoming={d.upcomingJobs}
             upcomingCount={d.upcomingCount}
             upcomingJobs={d.upcomingList}
+            upcomingWeek={d.upcomingWeek}
           />
           <WeeklyTimesheets data={week} />
         </div>

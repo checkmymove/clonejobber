@@ -77,7 +77,7 @@ function Item({ href, left, sub, right }: { href: string; left: string; sub?: st
 
 /**
  * Dashboard "Business performance", after Jobber's home card: revenue and paid for
- * the chosen period, then Receivables (who owes you) and Upcoming jobs (next 7 days).
+ * the chosen period, then Receivables (who owes you) and Upcoming jobs (this week, Sunday to Saturday).
  * Jobber's "Upcoming payouts" is left out: it belongs to Jobber Payments.
  */
 export function BusinessPerformance({
@@ -92,6 +92,7 @@ export function BusinessPerformance({
   upcoming,
   upcomingCount,
   upcomingJobs,
+  upcomingWeek,
 }: {
   period: PerformancePeriod;
   revenue: number;
@@ -104,6 +105,7 @@ export function BusinessPerformance({
   upcoming: number;
   upcomingCount: number;
   upcomingJobs: UpcomingJob[];
+  upcomingWeek: { from: string; to: string };
 }) {
   const meta = PERFORMANCE_PERIODS.find((p) => p.key === period) ?? PERFORMANCE_PERIODS[0];
 
@@ -156,7 +158,7 @@ export function BusinessPerformance({
           title="Upcoming jobs"
           href="/servicos"
           value={upcoming}
-          note={`${upcomingCount} ${upcomingCount === 1 ? "job" : "jobs"} in the next 7 days`}
+          note={`${upcomingCount} ${upcomingCount === 1 ? "job" : "jobs"} this week · ${shortDay(upcomingWeek.from)} – ${shortDay(upcomingWeek.to)}`}
         >
           {upcomingJobs.length
             ? upcomingJobs.map((j) => (
