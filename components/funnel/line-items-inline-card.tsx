@@ -102,7 +102,20 @@ export function LineItemsInlineCard({
       view={
         <>
           <LineItemsTable lines={lines} />
-          <TotalsList totals={totals} className="mt-4 ml-auto max-w-sm border-t" />
+          {adjust ? (
+            <div className="ml-auto mt-4 w-full max-w-sm rounded-xl border border-line p-2">
+              <TotalsBox
+                readOnly
+                subtotal={lines.reduce((sum, l) => sum + l.total, 0)}
+                discount={adjust.discount}
+                tax={adjust.tax}
+                taxLabel="Tax (VAT)"
+                deposits={adjust.deposits}
+              />
+            </div>
+          ) : (
+            <TotalsList totals={totals} className="mt-4 ml-auto max-w-sm border-t" />
+          )}
         </>
       }
     >

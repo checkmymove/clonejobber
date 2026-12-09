@@ -33,13 +33,16 @@ export function TotalsBox({
   deposits,
   onCommit,
   taxLabel = "Tax",
+  readOnly = false,
 }: {
+  /** Values only, nothing clickable (job Product / Service outside edit mode). */
+  readOnly?: boolean;
   subtotal: number;
   discount: number;
   tax: number;
   /** Required and collected deposit; leave out where there is no deposit (job without a quote). */
   deposits?: TotalsDeposits | null;
-  onCommit: (patch: TotalsPatch) => Promise<{ ok: boolean; message?: string }> | { ok: boolean; message?: string };
+  onCommit?: (patch: TotalsPatch) => Promise<{ ok: boolean; message?: string }> | { ok: boolean; message?: string };
   taxLabel?: string;
 }) {
   const [editing, setEditing] = useState<TotalsField | null>(null);
@@ -94,7 +97,7 @@ export function TotalsBox({
     }
     setPending(true);
     setError("");
-    const result = await onCommit(patch);
+    const result = onCommit ? await onCommit(patch) : { ok: true };
     setPending(false);
     if (!result.ok) {
       setError(result.message || "Could not save.");
@@ -136,6 +139,19 @@ export function TotalsBox({
 
   /** One clickable row: hover shows it can be edited; a click opens the field. */
   function row(field: TotalsField, label: ReactNode, shown: string, { strong = false } = {}) {
+    if (readOnly) {
+      return (
+        <div
+          className={cn(
+            "flex min-h-10 items-center justify-between gap-4 px-3 py-1.5",
+            strong ? "my-1.5 border-y border-line py-2.5 text-base font-bold text-ink" : "text-ink-soft",
+          )}
+        >
+          <span>{label}</span>
+          <span className={cn("text-ink", strong ? "font-bold" : "font-semibold")}>{shown}</span>
+        </div>
+      );
+    }
     const isEditing = editing === field;
     return (
       <div
