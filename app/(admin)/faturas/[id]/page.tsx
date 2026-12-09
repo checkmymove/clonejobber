@@ -33,6 +33,8 @@ import {
   type TotalRow,
 } from "@/components/funnel/document-cards";
 import { PageHeader } from "@/components/ui";
+import { getFunnelMedia } from "@/lib/funnel/media";
+import { MediaSidebar } from "@/components/funnel/media-sidebar";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +53,15 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
     getInvoiceTerms(inv.message, inv.quote_id, QUOTE_TERMS),
   ]);
   if (!client) notFound();
-  const services = companyId ? await getActiveServices(companyId) : [];
+  const [services, media] = await Promise.all([
+    companyId ? getActiveServices(companyId) : [],
+    getFunnelMedia({
+      companyId,
+      requestId: inv.linked_request_id,
+      quoteId: inv.deposit_quote_id ?? null,
+      jobId: inv.job_id,
+    }),
+  ]);
   const catalog = (companyId ? await listProducts(companyId, "", "name", "asc") : []).map((p) => ({
     id: p.id,
     type: p.item_type,
@@ -113,56 +123,58 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         <StatusPill badge={meta.badge} dot={meta.dot} label={meta.label} />
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-        <ClientContactCard client={client} address={inv.client_address} addressLabel="Billing address" />
-        <FunnelHistoryCard
-          clientId={inv.client_id}
-          jobId={inv.job_id}
-          quoteId={inv.quote_id}
-          invoiceId={inv.id}
-          currentId={inv.id}
-        />
-
-        {snapshot && request ? (
-          <>
-            <RequestLocationCard title="Collection Information" snapshot={snapshot} kind="pickup" />
-            <RequestLocationCard title="Delivery Information" snapshot={snapshot} kind="delivery" />
-            <PackingServiceCard snapshot={snapshot} />
-            {hasRemovalService(snapshot) ? <RemovalServiceCard snapshot={snapshot} services={services} /> : null}
-          </>
-        ) : null}
-
-        {inv.status !== "cancelled" ? (
-          <LineItemsInlineCard
-            kind="invoice"
-            id={inv.id}
-            lines={inv.lines}
-            totals={totals}
-            catalog={catalog}
-            adjust={{
-              discount: inv.discount,
-              tax: inv.tax,
-              // Deposits collected are listed with the payments below, not twice.
-              deposits: deposits ? { ...deposits, deposits: [] } : null,
-              invoice: {
-                payments,
-                paid: inv.paid,
-                badDebt: inv.bad_debt_amount ?? 0,
-                balance: inv.balance,
-                accountBalance: financials.balancePence,
-              },
-            }}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        <div className="grid min-w-0 flex-1 grid-cols-1 items-start gap-4 xl:grid-cols-2">
+          <ClientContactCard client={client} address={inv.client_address} addressLabel="Billing address" />
+          <FunnelHistoryCard
+            clientId={inv.client_id}
+            jobId={inv.job_id}
+            quoteId={inv.quote_id}
+            invoiceId={inv.id}
+            currentId={inv.id}
           />
-        ) : (
-          <LineItemsCard lines={inv.lines} totals={totals} />
-        )}
 
-        {snapshot && request ? <RequestInventoryCard snapshot={snapshot} files={request.files} /> : null}
-        <InvoiceTermsCard id={inv.id} terms={terms} />
-        <NotesCard kind="invoice" id={inv.id} notes={inv.notes} />
+          {snapshot && request ? (
+            <>
+              <RequestLocationCard title="Collection Information" snapshot={snapshot} kind="pickup" />
+              <RequestLocationCard title="Delivery Information" snapshot={snapshot} kind="delivery" />
+              <PackingServiceCard snapshot={snapshot} />
+              {hasRemovalService(snapshot) ? <RemovalServiceCard snapshot={snapshot} services={services} /> : null}
+            </>
+          ) : null}
 
-        <SentCard kind="invoice" id={inv.id} />
+          {inv.status !== "cancelled" ? (
+            <LineItemsInlineCard
+              kind="invoice"
+              id={inv.id}
+              lines={inv.lines}
+              totals={totals}
+              catalog={catalog}
+              adjust={{
+                discount: inv.discount,
+                tax: inv.tax,
+                // Deposits collected are listed with the payments below, not twice.
+                deposits: deposits ? { ...deposits, deposits: [] } : null,
+                invoice: {
+                  payments,
+                  paid: inv.paid,
+                  badDebt: inv.bad_debt_amount ?? 0,
+                  balance: inv.balance,
+                  accountBalance: financials.balancePence,
+                },
+              }}
+            />
+          ) : (
+            <LineItemsCard lines={inv.lines} totals={totals} />
+          )}
 
+          {snapshot && request ? <RequestInventoryCard snapshot={snapshot} files={request.files} /> : null}
+          <InvoiceTermsCard id={inv.id} terms={terms} />
+          <NotesCard kind="invoice" id={inv.id} notes={inv.notes} />
+
+          <SentCard kind="invoice" id={inv.id} />
+        </div>
+        <MediaSidebar media={media} />
       </div>
     </div>
   );
