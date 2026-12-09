@@ -4,6 +4,7 @@ import { ServiceNameField } from "@/components/funnel/service-name-field";
 import type { CatalogItem } from "@/components/quotes/quote-inline-cards";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { cn } from "@/lib/cn";
 import { ChevronDown, Pencil } from "lucide-react";
 import { Card } from "@/components/ui";
 import { EqualHeightBody } from "@/components/equal-height";
@@ -45,8 +46,14 @@ export function InlineEditCard({
   layout = "list",
   actions,
   footer,
+  stickyHeader = false,
 }: {
   title: string;
+  /**
+   * Title row stays under the top bar while the card scrolls past, and goes with the card
+   * once its end is reached (long cards such as the job's Product / Service).
+   */
+  stickyHeader?: boolean;
   /** Buttons beside the pencil; `startEditing` opens the card's edit mode. */
   actions?: (startEditing: () => void) => ReactNode;
   /** Under the view (not while editing), e.g. the green Add line item; `startEditing` opens edit mode. */
@@ -119,7 +126,14 @@ export function InlineEditCard({
 
   return (
     <Card className={className ?? "h-fit p-5"} accent={accent}>
-      <div className={`flex items-center justify-between gap-2 ${shown ? "mb-3" : ""}`}>
+      <div
+        className={cn(
+          "flex items-center justify-between gap-2",
+          stickyHeader
+            ? cn("sticky top-16 z-10 -mx-5 -mt-2 rounded-t-2xl bg-card px-5 py-2 lg:top-[76px]", shown && "mb-1")
+            : shown && "mb-3",
+        )}
+      >
         {collapsible ? (
           <button
             type="button"

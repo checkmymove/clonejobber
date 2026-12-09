@@ -79,6 +79,7 @@ export function LineItemsInlineCard({
       title="Product / Service"
       icon={<CardIcon icon={Receipt} tone="blue" boxed />}
       fitContent
+      stickyHeader
       onCancel={() => {
         setDraft(saved);
         setAdjustDraft(savedAdjust);
