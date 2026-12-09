@@ -24,11 +24,13 @@ export interface PaymentDetail extends PaymentRow {
   client_email: string;
   client_phone: string;
   client_address: string;
-  /** Funnel documents the payment belongs to (through its quote or first invoice). */
-  linked_request_id: string | null;
-  linked_quote_id: string | null;
-  linked_job_id: string | null;
-  linked_invoice_id: string | null;
+  /** Client card, as Jobber shows it: street on one line, city and postcode on the next. */
+  client_first_name: string;
+  client_last_name: string;
+  client_status: string;
+  client_company_name: string;
+  client_address_line1: string;
+  client_address_line2: string;
   allocations: {
     invoice_id: string;
     number: string;
@@ -110,6 +112,9 @@ export async function getPaymentDetail(id: string): Promise<PaymentDetail | null
            p.receipt_sent_at, p.created_at,
            p.client_id, trim(c.first_name || ' ' || c.last_name) as client_name,
            c.email as client_email, c.phone as client_phone,
+           c.first_name as client_first_name, c.last_name as client_last_name,
+           coalesce(c.status, 'lead') as client_status,
+           coalesce(c.company_name, '') as client_company_name,
            p.quote_id, q.number as quote_number,
            '[]'::json as invoices
     from payments p
@@ -120,45 +125,28 @@ export async function getPaymentDetail(id: string): Promise<PaymentDetail | null
   `;
   const row = rows[0];
   if (!row) return null;
-  const [allocations, address, links] = await Promise.all([
+  const [allocations, address] = await Promise.all([
     sql<PaymentDetail["allocations"]>`
       select a.invoice_id, i.number, a.amount, i.total, i.balance, i.status
       from payment_allocations a join invoices i on i.id = a.invoice_id
       where a.payment_id = ${id}
       order by i.number
     `,
-    sql<{ line: string }[]>`
-      select concat_ws(', ', nullif(address_line, ''), nullif(city, ''), nullif(postcode, '')) as line
+    sql<{ line: string; line1: string; line2: string }[]>`
+      select concat_ws(', ', nullif(address_line, ''), nullif(city, ''), nullif(postcode, '')) as line,
+             address_line as line1,
+             concat_ws(' ', nullif(city, ''), nullif(postcode, '')) as line2
       from client_addresses where client_id = ${row.client_id}
       order by is_billing desc, is_primary desc, created_at
       limit 1
     `,
-    sql<{ request_id: string | null; quote_id: string | null; job_id: string | null; invoice_id: string | null }[]>`
-      select coalesce(q.request_id, j.request_id, iq.request_id, jq.request_id) as request_id,
-             coalesce(p.quote_id, i.quote_id, j.quote_id) as quote_id,
-             coalesce(i.job_id, (select qj.id from jobs qj where qj.quote_id = p.quote_id order by qj.created_at limit 1)) as job_id,
-             i.id as invoice_id
-      from payments p
-      left join quotes q on q.id = p.quote_id
-      left join payment_allocations a on a.payment_id = p.id
-      left join invoices i on i.id = a.invoice_id
-      left join jobs j on j.id = i.job_id
-      left join quotes iq on iq.id = i.quote_id
-      left join quotes jq on jq.id = j.quote_id
-      where p.id = ${id}
-      order by i.number
-      limit 1
-    `,
   ]);
-  const link = links[0];
   return {
     ...row,
     paid_on: toDateInput(row.paid_on),
     client_address: address[0]?.line ?? "",
-    linked_request_id: link?.request_id ?? null,
-    linked_quote_id: link?.quote_id ?? null,
-    linked_job_id: link?.job_id ?? null,
-    linked_invoice_id: link?.invoice_id ?? null,
+    client_address_line1: address[0]?.line1 ?? "",
+    client_address_line2: address[0]?.line2 ?? "",
     allocations,
     invoices: allocations.map((a) => ({ id: a.invoice_id, number: a.number })),
   };

@@ -9,6 +9,7 @@ import { getCompanyId } from "@/lib/company";
 import {
   deletePayment,
   recordPayment,
+  updatePaymentAmount,
   updatePaymentDetails,
   type PaymentInput,
   type PaymentResult,
@@ -61,6 +62,16 @@ export async function updatePayment(
   const companyId = await getCompanyId();
   if (!companyId) return { ok: false, message: "Company not found." };
   const result = await updatePaymentDetails(sql, companyId, paymentId, input);
+  if (result.ok) refresh(paymentId);
+  return result;
+}
+
+export async function changePaymentAmount(paymentId: string, amount: string): Promise<PaymentResult> {
+  await requireAdmin();
+  const companyId = await getCompanyId();
+  if (!companyId) return { ok: false, message: "Company not found." };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const result = await sql.begin((tx: any) => updatePaymentAmount(tx, companyId, paymentId, amount));
   if (result.ok) refresh(paymentId);
   return result;
 }
