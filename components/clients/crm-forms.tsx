@@ -1,11 +1,8 @@
 "use client";
 
-import { openPicker } from "@/components/date-field";
-import { TimeField } from "@/components/time-field";
 import type React from "react";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import {
-  APPOINTMENT_KINDS,
   CHANNELS,
   CLIENT_STATUSES,
   CLIENT_TYPES,
@@ -386,62 +383,6 @@ export function TagForm({ action, onCancel }: { action: Action; onCancel: () => 
           Save
         </button>
       </div>
-    </form>
-  );
-}
-
-// -------------------------------------------------------------- appointment
-export function AppointmentForm({ action }: { action: Action }) {
-  const [state, formAction, pending] = useActionState(action, { ok: true });
-  useCloseOnSuccess(state);
-  const e = state.errors ?? {};
-  const [date, setDate] = useState("");
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
-  // The browser runs on London time; send instants so the server needs no guess.
-  const at = (t: string) => (date && /^\d{2}:\d{2}$/.test(t) ? new Date(`${date}T${t}`).toISOString() : "");
-  return (
-    <form action={formAction} className="space-y-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className={labelCls}>
-          Title *
-          <input name="title" className={inputCls} placeholder="On-site assessment" />
-          <Err msg={e.title} />
-        </label>
-        <label className={labelCls}>
-          Type
-          <select name="kind" defaultValue="assessment" className={inputCls}>
-            {APPOINTMENT_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {k[0].toUpperCase() + k.slice(1).replace("_", " ")}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label className={labelCls}>
-          Date *
-          <input type="date" value={date} onChange={(ev) => setDate(ev.target.value)} onClick={openPicker} className={inputCls} />
-        </label>
-        <div className={labelCls}>
-          Start time *
-          <TimeField value={start} onChange={setStart} className={inputCls} ariaLabel="Start time" />
-        </div>
-        <div className={labelCls}>
-          End time
-          <TimeField value={end} onChange={setEnd} className={inputCls} ariaLabel="End time" />
-        </div>
-      </div>
-      <input type="hidden" name="startsAt" value={at(start)} />
-      <input type="hidden" name="endsAt" value={at(end)} />
-      <Err msg={e.startsAt ?? e.endsAt} />
-      <label className={labelCls}>
-        Instructions
-        <textarea name="notes" rows={3} className={`${inputCls} h-auto py-2`} />
-      </label>
-      <Message state={state} />
-      <Actions pending={pending} label="Save" />
     </form>
   );
 }

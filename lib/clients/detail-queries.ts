@@ -1,7 +1,7 @@
 import "server-only";
 import { sql } from "@/lib/db";
 
-// Client page (Jobber client view): Billing, Client schedule and Recent pricing.
+// Client page (Jobber client view): Billing, Recent pricing and request properties.
 
 export interface BillingRow {
   id: string;
@@ -53,128 +53,6 @@ export async function getClientBilling(clientId: string): Promise<BillingRow[]> 
     })),
   ];
   return rows.sort((a, b) => b.date.localeCompare(a.date));
-}
-
-export type ScheduleKind = "assessment" | "task" | "event" | "visit" | "reminder";
-
-export interface ScheduleRow {
-  id: string;
-  kind: ScheduleKind;
-  /** Where the row lives: an appointment can be completed from here. */
-  source: "appointment" | "visit" | "task" | "reminder";
-  date: string;
-  time: string;
-  status: "scheduled" | "done" | "cancelled" | "overdue";
-  title: string;
-  subtitle: string;
-  assigned: string[];
-  href: string | null;
-}
-
-export async function getClientSchedule(clientId: string): Promise<ScheduleRow[]> {
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
-  const [appts, visits, tasks, reminders] = await Promise.all([
-    sql<{ id: string; title: string; kind: string; starts_at: Date; notes: string; status: string; request_id: string | null }[]>`
-      select id, title, kind, starts_at, notes, status, request_id from appointments
-      where client_id = ${clientId}
-    `,
-    sql<{
-      id: string;
-      job_id: string;
-      number: string;
-      job_title: string;
-      title: string;
-      visit_date: string | null;
-      start_time: string;
-      instructions: string;
-      delivery_address: string;
-      status: string;
-      members: string[] | null;
-      assignee: string;
-    }[]>`
-      select v.id, j.id as job_id, j.number, j.title as job_title, v.title, v.visit_date::text,
-             v.start_time, v.instructions, j.delivery_address, v.status, v.assignee,
-             (select array_agg(t.name order by t.sort, t.name)
-                from job_visit_members m join team_members t on t.id = m.member_id
-               where m.visit_id = v.id) as members
-      from job_visits v join jobs j on j.id = v.job_id
-      where j.client_id = ${clientId}
-    `,
-    sql<{ id: string; title: string; notes: string; task_date: string | null; start_time: string; status: string; assignee: string }[]>`
-      select id, title, notes, task_date::text, start_time, status, assignee from schedule_tasks
-      where client_id = ${clientId}
-    `,
-    sql<{ id: string; kind: string; title: string; reminder_date: string; status: string; quote_id: string | null; invoice_id: string | null }[]>`
-      select r.id, r.kind, r.title, r.reminder_date::text, r.status, r.quote_id, r.invoice_id
-      from schedule_reminders r
-      left join quotes q on q.id = r.quote_id
-      left join invoices i on i.id = r.invoice_id
-      where coalesce(q.client_id, i.client_id) = ${clientId}
-    `,
-  ]);
-
-  const overdue = (status: string, date: string | null) =>
-    status === "scheduled" && date && date < today ? "overdue" : (status as ScheduleRow["status"]);
-  const london = (d: Date) => ({
-    date: new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(d),
-    time: new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d),
-  });
-  const short = (n: string) => n.replace(/^[A-Za-z]+-/, "");
-
-  const rows: ScheduleRow[] = [
-    ...appts.map((a) => {
-      const t = london(a.starts_at);
-      return {
-        id: a.id,
-        kind: (a.kind === "assessment" ? "assessment" : "event") as ScheduleKind,
-        source: "appointment" as const,
-        date: t.date,
-        time: t.time,
-        status: overdue(a.status, t.date),
-        title: a.title,
-        subtitle: a.notes,
-        assigned: [],
-        href: a.request_id ? `/solicitacoes/${a.request_id}` : null,
-      };
-    }),
-    ...visits.map((v) => ({
-      id: v.id,
-      kind: "visit" as const,
-      source: "visit" as const,
-      date: v.visit_date ?? "",
-      time: v.start_time,
-      status: overdue(v.status, v.visit_date),
-      title: `Visit for Job #${short(v.number)}${v.title || v.job_title ? ` - ${v.title || v.job_title}` : ""}`,
-      subtitle: v.instructions || (v.delivery_address ? `Delivery Address: ${v.delivery_address}` : ""),
-      assigned: v.members?.length ? v.members : v.assignee ? [v.assignee] : [],
-      href: `/servicos/${v.job_id}`,
-    })),
-    ...tasks.map((t) => ({
-      id: t.id,
-      kind: "task" as const,
-      source: "task" as const,
-      date: t.task_date ?? "",
-      time: t.start_time,
-      status: overdue(t.status, t.task_date),
-      title: t.title,
-      subtitle: t.notes,
-      assigned: t.assignee ? [t.assignee] : [],
-      href: null,
-    })),
-    ...reminders.map((r) => ({
-      id: r.id,
-      kind: "reminder" as const,
-      source: "reminder" as const,
-      date: r.reminder_date,
-      time: "",
-      status: overdue(r.status, r.reminder_date),
-      title: r.title,
-      subtitle: r.kind === "invoice" ? "Invoice reminder" : "Quote reminder",
-      assigned: [],
-      href: r.invoice_id ? `/faturas/${r.invoice_id}` : r.quote_id ? `/cotacoes/${r.quote_id}` : null,
-    })),
-  ];
-  return rows.sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
 }
 
 export interface PricingRow {

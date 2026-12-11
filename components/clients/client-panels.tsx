@@ -369,28 +369,3 @@ export function MediaGallery({ files, clientName }: { files: MediaFile[]; client
     </>
   );
 }
-
-// ------------------------------------------------------------- row actions
-
-/** "…" menu whose items run server actions (Jobber's "Mark as incomplete"). */
-export function ActionMenu({ actions }: { actions: { label: string; action: () => Promise<void> }[] }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="relative" onMouseLeave={() => setOpen(false)}>
-      <button type="button" aria-label="More options" className={ghostButton} onClick={() => setOpen((o) => !o)}>
-        <span className="text-lg font-bold leading-none">···</span>
-      </button>
-      {open ? (
-        <div role="menu" className="absolute right-0 top-10 z-50 min-w-[200px] rounded-xl border border-[#dadfe2] bg-white p-2 shadow-[0_8px_24px_rgba(3,43,58,0.16)]">
-          {actions.map((a) => (
-            <form key={a.label} action={a.action} onSubmit={() => setOpen(false)}>
-              <button type="submit" role="menuitem" className={cn("w-full rounded-lg px-3 py-2.5 text-left text-[15px] hover:bg-[#f4f6f6]", JB.ink)}>
-                {a.label}
-              </button>
-            </form>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
