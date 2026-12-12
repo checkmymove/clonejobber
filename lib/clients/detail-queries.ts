@@ -98,19 +98,29 @@ export interface RequestProperty {
   bedrooms: number;
   requestId: string;
   requestNumber: string;
+  /** Day of the move asked for on the request; null when the client left it open. */
+  moveDate: string | null;
+  requestedOn: string;
+}
+
+export interface PropertyDates {
+  moveDate: string | null;
+  requestedOn: string;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+const addressKey = (address: string, postcode: string) => norm(address) + "|" + norm(postcode);
 
 /**
  * The client's addresses that came in on their requests (collections and
  * deliveries, every stop), newest first, one per address. Addresses already
- * saved as client properties are left out so nothing shows twice.
+ * saved as client properties are left out so nothing shows twice; `savedDates`
+ * gives those (by property id) the dates of the latest request that used them.
  */
 export async function getRequestProperties(
   clientId: string,
-  saved: { address_line: string; postcode: string }[],
-): Promise<RequestProperty[]> {
+  saved: { id: string; address_line: string; postcode: string }[],
+): Promise<{ unsaved: RequestProperty[]; savedDates: Record<string, PropertyDates> }> {
   const rows = await sql<{
     kind: "pickup" | "delivery";
     position: number;
@@ -122,21 +132,30 @@ export async function getRequestProperties(
     bedrooms: number;
     request_id: string;
     number: string;
+    move_date: string | null;
+    submitted_at: string;
   }[]>`
     select l.kind, l.position, l.address, l.postcode, l.floor, l.has_lift,
-           l.parking_restrictions, l.bedrooms, r.id as request_id, r.number
+           l.parking_restrictions, l.bedrooms, r.id as request_id, r.number,
+           r.move_date::text, r.submitted_at
     from request_locations l
     join requests r on r.id = l.request_id
     where r.client_id = ${clientId} and trim(l.address) <> ''
     order by r.submitted_at desc, l.kind desc, l.position
   `;
-  const seen = new Set(saved.map((p) => norm(p.address_line) + "|" + norm(p.postcode)));
-  const out: RequestProperty[] = [];
+  const savedKeys = new Map(saved.map((p) => [p.id, addressKey(p.address_line, p.postcode)]));
+  const savedDates: Record<string, PropertyDates> = {};
+  for (const [propertyId, key] of savedKeys) {
+    const r = rows.find((x) => addressKey(x.address, x.postcode) === key);
+    if (r) savedDates[propertyId] = { moveDate: r.move_date, requestedOn: r.submitted_at };
+  }
+  const seen = new Set(savedKeys.values());
+  const unsaved: RequestProperty[] = [];
   for (const r of rows) {
-    const key = norm(r.address) + "|" + norm(r.postcode);
+    const key = addressKey(r.address, r.postcode);
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({
+    unsaved.push({
       key,
       kind: r.kind,
       position: r.position,
@@ -148,7 +167,9 @@ export async function getRequestProperties(
       bedrooms: r.bedrooms,
       requestId: r.request_id,
       requestNumber: r.number,
+      moveDate: r.move_date,
+      requestedOn: r.submitted_at,
     });
   }
-  return out;
+  return { unsaved, savedDates };
 }

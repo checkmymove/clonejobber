@@ -36,6 +36,7 @@ export interface Property {
   is_billing: boolean;
   latitude: number | null;
   longitude: number | null;
+  created_at: string;
 }
 
 export interface Contact {
@@ -134,7 +135,7 @@ export async function getProperties(clientId: string): Promise<Property[]> {
   return sql<Property[]>`
     select id, label, address_line, street_2, city, county, postcode,
            country, tax_rate, instructions,
-           is_primary, is_billing, latitude, longitude
+           is_primary, is_billing, latitude, longitude, created_at
     from client_addresses where client_id = ${clientId}
     order by is_primary desc, created_at
   `;

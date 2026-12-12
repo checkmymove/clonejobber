@@ -281,7 +281,8 @@ export default async function ClientDetailPage({
   ]);
 
   // Addresses from the client's requests (collection / delivery) not yet saved as properties.
-  const requestProps = tab === "info" ? await getRequestProperties(id, properties) : [];
+  const { unsaved: requestProps, savedDates } =
+    tab === "info" ? await getRequestProperties(id, properties) : { unsaved: [], savedDates: {} };
 
   const fullName = `${c.title ? c.title + " " : ""}${c.first_name} ${c.last_name}`.trim();
   const base = `/clientes/${id}`;
@@ -460,6 +461,7 @@ export default async function ClientDetailPage({
                     ) : null}
                     {properties.map((p) => {
                       const address = [p.address_line, p.street_2, p.city, p.county, p.postcode].filter(Boolean).join(", ");
+                      const dates = savedDates[p.id];
                       return (
                         <div key={p.id} className="border-t border-[#dadfe2]">
                           <div className="flex items-center justify-between gap-3 py-2 pl-4 pr-4">
@@ -486,27 +488,45 @@ export default async function ClientDetailPage({
                               </DialogButton>
                             </div>
                           </div>
-                          {p.instructions || p.tax_rate ? (
-                            <dl className="grid grid-cols-1 gap-x-4 px-4 pb-3 md:grid-cols-2">
-                              {p.instructions ? (
-                                <div className="grid grid-cols-[138px_1fr] gap-2 py-2 text-sm">
-                                  <dt className={soft}>{p.label === "Other" || p.label === "Billing" ? "Address details" : `${p.label} Address Details`}</dt>
-                                  <dd className={cn("whitespace-pre-wrap", text)}>{p.instructions}</dd>
-                                </div>
-                              ) : null}
-                              {p.tax_rate ? (
-                                <div className="grid grid-cols-[138px_1fr] gap-2 py-2 text-sm">
-                                  <dt className={soft}>Tax rate</dt>
-                                  <dd className={text}>{p.tax_rate}</dd>
-                                </div>
-                              ) : null}
-                            </dl>
-                          ) : null}
+                          <dl className="grid grid-cols-1 gap-x-4 px-4 pb-3 md:grid-cols-2">
+                            {(
+                              [
+                                ...(dates
+                                  ? [
+                                      ["Moving date", dates.moveDate ? fmtLong(dates.moveDate) : "—"],
+                                      ["Requested on", fmtLong(dates.requestedOn)],
+                                    ]
+                                  : []),
+                                ["Added on", fmtLong(p.created_at)],
+                              ] as [string, string][]
+                            ).map(([k, v]) => (
+                              <div key={k} className="grid grid-cols-[138px_1fr] gap-2 py-2 text-sm">
+                                <dt className={soft}>{k}</dt>
+                                <dd className={text}>{v}</dd>
+                              </div>
+                            ))}
+                            {p.instructions ? (
+                              <div className="grid grid-cols-[138px_1fr] gap-2 py-2 text-sm">
+                                <dt className={soft}>{p.label === "Other" || p.label === "Billing" ? "Address details" : `${p.label} Address Details`}</dt>
+                                <dd className={cn("whitespace-pre-wrap", text)}>{p.instructions}</dd>
+                              </div>
+                            ) : null}
+                            {p.tax_rate ? (
+                              <div className="grid grid-cols-[138px_1fr] gap-2 py-2 text-sm">
+                                <dt className={soft}>Tax rate</dt>
+                                <dd className={text}>{p.tax_rate}</dd>
+                              </div>
+                            ) : null}
+                          </dl>
                         </div>
                       );
                     })}
                     {requestProps.map((r) => {
                       const kindLabel = `${r.kind === "pickup" ? "Collection" : "Delivery"}${r.position > 0 ? ` ${r.position + 1}` : ""}`;
+                      const dates: [string, string][] = [
+                        ["Moving date", r.moveDate ? fmtLong(r.moveDate) : "—"],
+                        ["Requested on", fmtLong(r.requestedOn)],
+                      ];
                       const details: [string, string][] = [
                         ["Floor", r.floor || "—"],
                         ["Lift", r.hasLift ? "Yes" : "No"],
@@ -555,13 +575,14 @@ export default async function ClientDetailPage({
                                     is_billing: false,
                                     latitude: null,
                                     longitude: null,
+                                    created_at: "",
                                   }}
                                 />
                               </DialogButton>
                             </div>
                           </div>
-                          <dl className="grid grid-cols-2 gap-x-4 px-4 pb-3 md:grid-cols-4">
-                            {details.map(([k, v]) => (
+                          <dl className="grid grid-cols-2 gap-x-4 px-4 pb-3 md:grid-cols-3">
+                            {[...dates, ...details].map(([k, v]) => (
                               <div key={k} className="py-1.5 text-sm">
                                 <dt className={soft}>{k}</dt>
                                 <dd className={text}>{v}</dd>
