@@ -18,6 +18,7 @@ export interface CrmClient {
   marketing_email: boolean;
   marketing_sms: boolean;
   lead_source: string | null;
+  lead_source_id: string | null;
   created_at: string;
 }
 
@@ -123,12 +124,22 @@ export async function getCrmClient(id: string): Promise<CrmClient | null> {
            c.payment_terms, c.payment_terms_custom, c.ask_for_review,
            c.marketing_email_consent as marketing_email,
            c.marketing_sms_consent as marketing_sms,
-           ls.name as lead_source, c.created_at
+           ls.name as lead_source, c.lead_source_id, c.created_at
     from clients c
     left join lead_sources ls on ls.id = c.lead_source_id
     where c.id = ${id} limit 1
   `;
   return rows[0] ?? null;
+}
+
+/** Where a client can come from: the active lead sources, plus this client's own if it was retired. */
+export async function getClientLeadSources(clientId: string): Promise<{ id: string; name: string }[]> {
+  return sql<{ id: string; name: string }[]>`
+    select ls.id, ls.name from lead_sources ls
+    join clients c on c.company_id = ls.company_id
+    where c.id = ${clientId} and (ls.active or ls.id = c.lead_source_id)
+    order by ls.sort, ls.name
+  `;
 }
 
 export async function getProperties(clientId: string): Promise<Property[]> {

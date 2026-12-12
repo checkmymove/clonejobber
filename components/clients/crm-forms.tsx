@@ -71,12 +71,22 @@ export interface ProfileDefaults {
   paymentTerms: string;
   paymentTermsCustom: string;
   askForReview: boolean;
+  leadSourceId: string;
 }
 
-export function ProfileForm({ action, defaults }: { action: Action; defaults: ProfileDefaults }) {
+export function ProfileForm({
+  action,
+  defaults,
+  leadSources,
+}: {
+  action: Action;
+  defaults: ProfileDefaults;
+  leadSources: { id: string; name: string }[];
+}) {
   const [state, formAction, pending] = useActionState(action, { ok: true });
   useCloseOnSuccess(state);
   const e = state.errors ?? {};
+  const customTerms = defaults.paymentTermsCustom || "Custom";
   return (
     <form action={formAction} className="space-y-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[110px_1fr_1fr]">
@@ -144,17 +154,26 @@ export function ProfileForm({ action, defaults }: { action: Action; defaults: Pr
         <label className={labelCls}>
           Payment terms
           <select name="paymentTerms" defaultValue={defaults.paymentTerms} className={inputCls}>
-            {PAYMENT_TERMS.map((t) => (
+            {/* Custom terms are written on New client; here they are only kept for clients that have them. */}
+            {PAYMENT_TERMS.filter((t) => t !== "custom" || defaults.paymentTerms === "custom").map((t) => (
               <option key={t} value={t}>
-                {t === "due_on_receipt" ? "Due upon receipt" : t === "custom" ? "Custom" : t.replace("_", " ").toUpperCase()}
+                {t === "due_on_receipt" ? "Due upon receipt" : t === "custom" ? customTerms : t.replace("_", " ").toUpperCase()}
               </option>
             ))}
           </select>
+          <input type="hidden" name="paymentTermsCustom" value={customTerms} />
         </label>
         <label className={labelCls}>
-          Custom terms
-          <input name="paymentTermsCustom" defaultValue={defaults.paymentTermsCustom} className={inputCls} />
-          <Err msg={e.paymentTermsCustom} />
+          Search
+          <select name="leadSourceId" defaultValue={defaults.leadSourceId} className={inputCls}>
+            <option value="">Not informed</option>
+            {leadSources.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+          <Err msg={e.leadSourceId} />
         </label>
       </div>
       <label className="flex cursor-pointer items-center gap-2.5 text-[15px] text-[#233d48]">

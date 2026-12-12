@@ -43,6 +43,7 @@ import {
 import {
   getClientFiles,
   getClientFinancials,
+  getClientLeadSources,
   getCommunications,
   getContacts,
   getCrmClient,
@@ -277,6 +278,7 @@ export default async function ClientDetailPage({
     tags,
     referrals,
     companyName,
+    leadSources,
   ] = await Promise.all([
     getProperties(id),
     getContacts(id),
@@ -308,6 +310,7 @@ export default async function ClientDetailPage({
       select id, name, contact, note, created_at from referrals where client_id = ${id} order by created_at desc limit 20
     `.catch(() => []),
     getCompanyName(),
+    getClientLeadSources(id),
   ]);
 
   // Addresses from the client's requests (collection / delivery) not yet saved as properties.
@@ -327,6 +330,7 @@ export default async function ClientDetailPage({
   const profileForm = (
     <ProfileForm
       action={updateProfile.bind(null, id)}
+      leadSources={leadSources}
       defaults={{
         title: c.title,
         firstName: c.first_name,
@@ -340,6 +344,7 @@ export default async function ClientDetailPage({
         paymentTerms: c.payment_terms,
         paymentTermsCustom: c.payment_terms_custom ?? "",
         askForReview: c.ask_for_review,
+        leadSourceId: c.lead_source_id ?? "",
       }}
     />
   );

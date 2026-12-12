@@ -71,6 +71,14 @@ export async function updateProfile(
   const companyId = await mustOwn(clientId);
   if (!companyId) return { ok: false, message: "Client not found." };
 
+  const leadSourceId = String(formData.get("leadSourceId") ?? "");
+  if (leadSourceId) {
+    const src = await sql<{ id: string }[]>`
+      select id from lead_sources where id::text = ${leadSourceId} and company_id = ${companyId} limit 1
+    `;
+    if (!src[0]) return { ok: false, errors: { leadSourceId: "Invalid lead source" } };
+  }
+
   try {
     await sql`
       update clients set
@@ -86,6 +94,7 @@ export async function updateProfile(
         payment_terms = ${input.paymentTerms},
         payment_terms_custom = ${input.paymentTerms === "custom" ? input.paymentTermsCustom.trim() : null},
         ask_for_review = ${input.askForReview},
+        lead_source_id = ${leadSourceId || null},
         updated_at = now()
       where id = ${clientId}
     `;
