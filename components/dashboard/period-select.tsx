@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown } from "lucide-react";
+import { startNavigationProgress } from "@/components/navigation-progress";
 import { PERFORMANCE_PERIODS, type PerformancePeriod } from "@/lib/funnel/periods";
 
 /** Period dropdown kept in `?period=`; the page's default period leaves the URL clean. */
@@ -25,7 +26,9 @@ export function PeriodSelect({
           if (event.target.value === defaultValue) sp.delete("period");
           else sp.set("period", event.target.value);
           const qs = sp.toString();
-          router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+          const href = qs ? `${pathname}?${qs}` : pathname;
+          startNavigationProgress(href);
+          router.push(href, { scroll: false });
         }}
         className="h-8 appearance-none rounded-lg border border-slate-200 bg-white pl-3 pr-8 text-xs font-medium text-slate-700 outline-none hover:bg-slate-50 focus:border-[#1d4ed8]"
       >

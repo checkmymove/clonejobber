@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { startNavigationProgress } from "@/components/navigation-progress";
 import { formatShortDayLondon } from "@/lib/format";
 import { addDays } from "@/lib/schedule/dates";
 
@@ -18,7 +19,9 @@ export function DateNav({ day, today }: { day: string; today: string }) {
     if (next === today) sp.delete("date");
     else sp.set("date", next);
     const qs = sp.toString();
-    router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    const href = qs ? `${pathname}?${qs}` : pathname;
+    startNavigationProgress(href);
+    router.push(href, { scroll: false });
   };
 
   const arrow =

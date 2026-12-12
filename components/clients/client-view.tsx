@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { startNavigationProgress } from "@/components/navigation-progress";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -417,7 +418,9 @@ export function LinkSelect({
       value={value}
       onChange={(e) => {
         const o = options.find((x) => x.value === e.target.value);
-        if (o) router.push(o.href, { scroll: false });
+        if (!o) return;
+        startNavigationProgress(o.href);
+        router.push(o.href, { scroll: false });
       }}
       className="h-9 rounded-lg border border-[#dadfe2] bg-white px-3 text-sm text-[#032b3a] outline-none focus:border-[#388523]"
     >

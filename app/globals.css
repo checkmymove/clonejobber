@@ -107,3 +107,18 @@ body {
     display: none;
   }
 }
+
+/* Page-change bar (components/navigation-progress.tsx): quick at first, then it waits. */
+.nav-progress {
+  transform-origin: left;
+  animation: nav-progress 8s cubic-bezier(0.05, 0.8, 0.2, 1) forwards;
+}
+
+@keyframes nav-progress {
+  from {
+    transform: scaleX(0.08);
+  }
+  to {
+    transform: scaleX(0.94);
+  }
+}

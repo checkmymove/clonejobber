@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   Box,
@@ -31,6 +31,7 @@ import {
 import { signOut } from "@/lib/auth/actions";
 import { SendDialogHost } from "@/components/funnel/send-dialog";
 import { CompleteVisitHost } from "@/components/jobs/complete-visit-dialog";
+import { NavigationProgress, startNavigationProgress } from "@/components/navigation-progress";
 import { ShellHeaderProvider } from "@/components/layout/shell-header";
 import { Avatar } from "@/components/team/team-ui";
 import { cn } from "@/lib/cn";
@@ -318,6 +319,9 @@ export function AppShell({
 
   return (
     <div className="min-h-dvh bg-canvas">
+      <Suspense fallback={null}>
+        <NavigationProgress />
+      </Suspense>
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] overflow-y-auto border-r border-slate-200/80 bg-[#f9fafc] lg:block">
         {sidebar}
       </aside>
@@ -340,7 +344,9 @@ export function AppShell({
               onSubmit={(event) => {
                 event.preventDefault();
                 const q = query.trim();
-                router.push(q ? `/clientes?q=${encodeURIComponent(q)}` : "/clientes");
+                const href = q ? `/clientes?q=${encodeURIComponent(q)}` : "/clientes";
+                startNavigationProgress(href);
+                router.push(href);
               }}
               className={cn(
                 "hidden h-11 items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] focus-within:border-[#1d4ed8] sm:flex",

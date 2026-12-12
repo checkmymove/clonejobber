@@ -1,9 +1,35 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 
 export type LatLng = { lat: number; lng: number };
 
 // Postcodes never move: keep what this server instance already looked up.
 const cache = new Map<string, LatLng | null>();
+
+type Lookup = [postcode: string, place: LatLng | null][];
+
+/** One postcodes.io lookup, kept for 30 days across server instances. Throws (and keeps nothing) when it fails. */
+const lookupPostcodes = unstable_cache(
+  async (postcodes: string[]): Promise<Lookup> => {
+    const response = await fetch("https://api.postcodes.io/postcodes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ postcodes }),
+      signal: AbortSignal.timeout(2500),
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`postcodes.io answered ${response.status}`);
+    const body = (await response.json()) as {
+      result?: { query: string; result: { latitude: number; longitude: number } | null }[];
+    };
+    return (body.result ?? []).map((row) => [
+      row.query.toUpperCase(),
+      row.result ? { lat: row.result.latitude, lng: row.result.longitude } : null,
+    ]);
+  },
+  ["postcodes"],
+  { revalidate: 30 * 24 * 3600 },
+);
 
 /** Coordinates for UK postcodes from postcodes.io (free, no key). Missing ones are left out. */
 export async function geocodePostcodes(postcodes: string[]): Promise<Map<string, LatLng>> {
@@ -11,24 +37,7 @@ export async function geocodePostcodes(postcodes: string[]): Promise<Map<string,
   const missing = wanted.filter((p) => !cache.has(p));
   if (missing.length) {
     try {
-      const response = await fetch("https://api.postcodes.io/postcodes", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ postcodes: missing.slice(0, 100) }),
-        signal: AbortSignal.timeout(2500),
-        cache: "no-store",
-      });
-      if (response.ok) {
-        const body = (await response.json()) as {
-          result?: { query: string; result: { latitude: number; longitude: number } | null }[];
-        };
-        for (const row of body.result ?? []) {
-          cache.set(
-            row.query.toUpperCase(),
-            row.result ? { lat: row.result.latitude, lng: row.result.longitude } : null,
-          );
-        }
-      }
+      for (const [postcode, place] of await lookupPostcodes(missing.sort().slice(0, 100))) cache.set(postcode, place);
     } catch {
       // The map just shows fewer pins; the dashboard never waits on it failing.
     }

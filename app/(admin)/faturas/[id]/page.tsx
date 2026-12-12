@@ -42,21 +42,18 @@ export const dynamic = "force-dynamic";
 
 export default async function InvoiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const inv = await getInvoiceDetail(id);
+  const [inv, companyId] = await Promise.all([getInvoiceDetail(id), getCompanyId()]);
   if (!inv) notFound();
 
-  const [payments, financials, request, client, companyId, deposits, terms] = await Promise.all([
+  const [payments, financials, request, client, deposits, terms, services, products, media] = await Promise.all([
     listInvoicePayments(id),
     getClientFinancials(inv.client_id),
     inv.linked_request_id ? getRequestDetail(inv.linked_request_id) : null,
     getClientContact(inv.client_id),
-    getCompanyId(),
     inv.deposit_quote_id ? getQuoteDeposits(inv.deposit_quote_id) : null,
     getInvoiceTerms(inv.message, inv.quote_id, QUOTE_TERMS),
-  ]);
-  if (!client) notFound();
-  const [services, media] = await Promise.all([
     companyId ? getActiveServices(companyId) : [],
+    companyId ? listProducts(companyId, "", "name", "asc") : [],
     getFunnelMedia({
       companyId,
       requestId: inv.linked_request_id,
@@ -64,7 +61,8 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
       jobId: inv.job_id,
     }),
   ]);
-  const catalog = (companyId ? await listProducts(companyId, "", "name", "asc") : []).map((p) => ({
+  if (!client) notFound();
+  const catalog = products.map((p) => ({
     id: p.id,
     type: p.item_type,
     name: p.name,

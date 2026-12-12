@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { startNavigationProgress } from "@/components/navigation-progress";
 import { ChevronRight, Clock, Play, Plus, Route as RouteIcon, Square, UserPlus, UserX } from "lucide-react";
 import { VisitDoneToggle } from "@/components/jobs/job-actions";
 import { Avatar, LiveClock, TimeEntryForm } from "@/components/team/team-ui";
@@ -141,6 +142,7 @@ function OperationRow({ a, data, isToday }: { a: Appointment; data: Data; isToda
         onClick={(event) => {
           const target = event.target;
           if (target instanceof Element && target.closest("a,button,input,select,textarea,label")) return;
+          startNavigationProgress(a.href);
           router.push(a.href);
         }}
         className={cn(

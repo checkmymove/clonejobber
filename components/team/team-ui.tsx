@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
@@ -127,7 +128,7 @@ export function TimeEntryForm({
       </div>
       {team.length === 0 ? (
         <p className="text-sm text-ink-soft">
-          Add people in <a href="/equipa" className="font-bold text-accent underline">Team</a> first.
+          Add people in <Link href="/equipa" className="font-bold text-accent underline">Team</Link> first.
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

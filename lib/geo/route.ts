@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { geocodePostcodes, type LatLng } from "@/lib/geo/geocode";
 import { extractPostcode } from "@/lib/geo/postcode";
 import { estimateFromStraightLine, routeStops, sumLegs, type RouteEstimate } from "@/lib/geo/route-math";
@@ -12,23 +13,35 @@ const METRES_PER_MILE = 1609.344;
 // Routes between two postcodes do not change: keep what this server already worked out.
 const cache = new Map<string, RouteEstimate | null>();
 
+/**
+ * The road route, kept for 30 days across server instances and deploys: the public router
+ * takes about a second. A failed lookup throws inside, so it is never the one kept.
+ */
 async function roadRoute(a: LatLng, b: LatLng): Promise<RouteEstimate | null> {
   try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`;
+    return await cachedRoadRoute(a.lat, a.lng, b.lat, b.lng);
+  } catch {
+    return null;
+  }
+}
+
+const cachedRoadRoute = unstable_cache(
+  async (aLat: number, aLng: number, bLat: number, bLng: number): Promise<RouteEstimate> => {
+    const url = `https://router.project-osrm.org/route/v1/driving/${aLng},${aLat};${bLng},${bLat}?overview=false`;
     const response = await fetch(url, { signal: AbortSignal.timeout(2500), cache: "no-store" });
-    if (!response.ok) return null;
+    if (!response.ok) throw new Error(`Router answered ${response.status}`);
     const body = (await response.json()) as { code?: string; routes?: { distance: number; duration: number }[] };
     const route = body.code === "Ok" ? body.routes?.[0] : undefined;
-    if (!route) return null;
+    if (!route) throw new Error("No road route");
     return {
       miles: Math.round((route.distance / METRES_PER_MILE) * 10) / 10,
       minutes: Math.max(5, Math.round((route.duration / 60) * TRAFFIC_FACTOR)),
       source: "road",
     };
-  } catch {
-    return null;
-  }
-}
+  },
+  ["road-route"],
+  { revalidate: 30 * 24 * 3600 },
+);
 
 /**
  * Miles and drive time between the collection and the delivery address, from their

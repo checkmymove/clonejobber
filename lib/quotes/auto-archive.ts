@@ -1,9 +1,15 @@
 import "server-only";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
+import { todayLondonInput } from "@/lib/format";
 
 /** Days a sent quote waits for the client before it is archived (on the next day). */
 export const QUOTE_REPLY_DAYS = 5;
+
+// What is stale only changes with the London date, so page loads check now and then
+// instead of making every visit wait for it. The cron (no slug) always runs.
+const PAGE_CHECK_MS = 10 * 60 * 1000;
+let lastPageCheck = { day: "", at: 0 };
 
 /**
  * A quote sent to the client and still awaiting a response 5 days later is archived on
@@ -13,6 +19,11 @@ export const QUOTE_REPLY_DAYS = 5;
  * Dashboard loads, so it never depends on the cron alone.
  */
 export async function archiveStaleQuotes(companySlug?: string): Promise<number> {
+  if (companySlug) {
+    const day = todayLondonInput();
+    if (lastPageCheck.day === day && Date.now() - lastPageCheck.at < PAGE_CHECK_MS) return 0;
+    lastPageCheck = { day, at: Date.now() };
+  }
   try {
     const rows = await sql<{ id: string }[]>`
       with stale as (
@@ -54,6 +65,7 @@ export async function archiveStaleQuotes(companySlug?: string): Promise<number> 
     return rows.length;
   } catch (error) {
     // Never block a page on housekeeping.
+    lastPageCheck = { day: "", at: 0 };
     console.error("archiveStaleQuotes failed", error);
     return 0;
   }

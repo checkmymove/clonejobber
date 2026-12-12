@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { sql } from "@/lib/db";
 import { todayLondonInput } from "@/lib/format";
 
@@ -6,7 +7,7 @@ export type ShellProfile = { id: string | null; name: string };
 export type ShellAlert = { key: string; label: string; count: number; href: string };
 
 /** Who is signed in: the team member with the login's email, else the first administrator. */
-export async function getShellProfile(companySlug: string, email: string): Promise<ShellProfile> {
+export const getShellProfile = cache(async (companySlug: string, email: string): Promise<ShellProfile> => {
   const members = await sql<{ id: string; name: string }[]>`
     select m.id, m.name
     from team_members m
@@ -17,7 +18,7 @@ export async function getShellProfile(companySlug: string, email: string): Promi
     limit 1
   `;
   return members[0] ?? { id: null, name: email.split("@")[0] || "Admin" };
-}
+});
 
 /** What needs attention (counts), under the notifications in the top bar's bell. */
 export async function getShellAlerts(companySlug: string): Promise<ShellAlert[]> {

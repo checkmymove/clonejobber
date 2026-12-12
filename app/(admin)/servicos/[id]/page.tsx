@@ -61,24 +61,24 @@ function visitTime(v: JobVisit): string {
 
 export default async function ServicoDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const j = await getJobDetail(id);
+  const [j, companyId] = await Promise.all([getJobDetail(id), getCompanyId()]);
   if (!j) notFound();
 
   const today = todayLondonInput();
-  const [request, deposits, labour, team, visitMembers, client, companyId, emails, expenses] = await Promise.all([
+  const [request, deposits, labour, team, visitMembers, client, emails, expenses, services, products] = await Promise.all([
     j.linked_request_id ? getRequestDetail(j.linked_request_id) : null,
     j.quote_id ? getQuoteDeposits(j.quote_id) : null,
     getJobLabour(j.id),
     listTeam(COMPANY_SLUG),
     getVisitMembers(j.visits.map((v) => v.id)),
     getClientContact(j.client_id),
-    getCompanyId(),
     listDeliveries("job", j.id).catch(() => []),
     listJobExpenses(j.id),
+    companyId ? getActiveServices(companyId) : [],
+    companyId ? listProducts(companyId, "", "name", "asc") : [],
   ]);
   if (!client) notFound();
-  const services = companyId ? await getActiveServices(companyId) : [];
-  const catalog = (companyId ? await listProducts(companyId, "", "name", "asc") : []).map((p) => ({
+  const catalog = products.map((p) => ({
     id: p.id,
     type: p.item_type,
     name: p.name,

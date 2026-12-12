@@ -40,13 +40,14 @@ export default async function SolicitacaoDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const r = await getRequestDetail(id);
+  const [r, services, requestQuote] = await Promise.all([
+    getRequestDetail(id),
+    getCompanyId(COMPANY_SLUG).then((companyId) => (companyId ? getActiveServices(companyId) : [])),
+    sql<{ id: string }[]>`
+      select id from quotes where request_id = ${id} order by created_at desc limit 1
+    `,
+  ]);
   if (!r) notFound();
-  const companyId = await getCompanyId(COMPANY_SLUG);
-  const services = companyId ? await getActiveServices(companyId) : [];
-  const requestQuote = await sql<{ id: string }[]>`
-    select id from quotes where request_id = ${r.id} order by created_at desc limit 1
-  `;
   const snapshot = requestSnapshotFromDetail(r);
 
   return (

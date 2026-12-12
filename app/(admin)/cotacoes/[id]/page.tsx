@@ -55,17 +55,18 @@ export default async function CotacaoDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const q = await getQuoteDetail(id);
+  const [q, companyId] = await Promise.all([getQuoteDetail(id), getCompanyId()]);
   if (!q) notFound();
-  const [deposits, client, companyId] = await Promise.all([
+  const [deposits, client, services, products, request] = await Promise.all([
     getQuoteDeposits(id),
     getClientContact(q.client_id),
-    getCompanyId(),
+    companyId ? getActiveServices(companyId) : [],
+    companyId ? listProducts(companyId, "", "name", "asc") : [],
+    q.request_id
+      ? getRequestDetail(q.request_id)
+      : getLatestRequestId(q.client_id).then((requestId) => (requestId ? getRequestDetail(requestId) : null)),
   ]);
   if (!client) notFound();
-  const [services, products] = companyId
-    ? await Promise.all([getActiveServices(companyId), listProducts(companyId, "", "name", "asc")])
-    : [[], []];
   const catalog = products.map((p) => ({
     id: p.id,
     type: p.item_type,
@@ -73,8 +74,6 @@ export default async function CotacaoDetailPage({
     description: p.description,
     price: penceToInput(p.unit_price),
   }));
-  const requestId = q.request_id ?? (await getLatestRequestId(q.client_id));
-  const request = requestId ? await getRequestDetail(requestId) : null;
   const linkedRequest =
     q.request_id && request?.id === q.request_id ? requestSnapshotFromDetail(request) : null;
   const snapshot = quoteSnapshotFromDetail(q);
