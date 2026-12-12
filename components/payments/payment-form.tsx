@@ -1,5 +1,6 @@
 "use client";
 
+import { AutoGrowTextarea } from "@/components/auto-grow-textarea";
 import { openPicker } from "@/components/date-field";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -207,14 +208,16 @@ export function PaymentForm({
             </label>
             <label className="block">
               <span className="mb-1 block text-[13px] text-[#5d6f78]">Details</span>
-              <textarea
+              <AutoGrowTextarea
                 aria-label="Details"
+                minRows={1}
                 value={shownDetails}
                 onChange={(e) => {
                   setDetailsTouched(true);
                   setDetails(e.target.value);
                 }}
-                className={`min-h-[44px] w-full resize-y rounded-lg border ${line} bg-white px-3 py-2 text-[15px] ${ink} outline-none`}
+                // One line is 44px, the height of the fields beside it (h-11).
+                className={`block min-h-11 w-full rounded-lg border ${line} bg-white px-3 py-[9px] text-[15px] leading-6 ${ink} outline-none focus:border-[#388623] focus:ring-2 focus:ring-[#388623]/20`}
               />
             </label>
           </div>
