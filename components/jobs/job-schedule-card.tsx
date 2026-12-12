@@ -365,7 +365,8 @@ function ScheduleSection({
                       {assigned || <span className="text-rose-700">Unassigned</span>}
                     </td>
                     <td className="py-3 text-right">
-                      {v.status !== "done" && v.status !== "cancelled" ? (
+                      {/* A completed visit stays editable (late corrections); saving keeps it completed. */}
+                      {v.status !== "cancelled" ? (
                         <button
                           type="button"
                           onClick={() => setEditing(v.id)}
