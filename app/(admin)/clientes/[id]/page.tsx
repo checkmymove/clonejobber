@@ -2,14 +2,18 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import {
+  Bell,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   CircleUserRound,
+  ClipboardCheck,
   Contact,
   CreditCard,
   FileText,
   Hammer,
   Inbox,
+  ListTodo,
   Mail,
   MapPin,
   Pencil,
@@ -17,6 +21,7 @@ import {
   ReceiptText,
   Search,
   Trash2,
+  Truck,
   Upload,
   UserRound,
   Wallet,
@@ -26,6 +31,7 @@ import { cn } from "@/lib/cn";
 import { formatPounds } from "@/lib/format";
 import { getCompanyName } from "@/lib/company";
 import {
+  addAppointment,
   addContact,
   addNote,
   addProperty,
@@ -36,6 +42,7 @@ import {
   deleteProperty,
   logMessage,
   removeTag,
+  setAppointmentStatus,
   updateProfile,
   updateProperty,
   uploadClientFile,
@@ -57,8 +64,11 @@ import {
 } from "@/lib/clients/crm-queries";
 import {
   getClientBilling,
+  getClientSchedule,
   getRecentPricing,
   getRequestProperties,
+  type ScheduleKind,
+  type ScheduleRow,
 } from "@/lib/clients/detail-queries";
 import { htmlToText } from "@/lib/clients/html-text";
 import { ClickableRow } from "@/components/clickable-row";
@@ -72,6 +82,7 @@ import {
   iconButton,
 } from "@/components/clients/client-view";
 import {
+  ActionMenu,
   CommunicationList,
   MediaGallery,
   NotesCard,
@@ -80,6 +91,7 @@ import {
   type MediaFile,
 } from "@/components/clients/client-panels";
 import {
+  AppointmentForm,
   ContactForm,
   FileUploadForm,
   MessageForm,
@@ -128,6 +140,14 @@ const KIND_HREF: Record<WorkItem["kind"], string> = {
   quote: "/cotacoes",
   job: "/servicos",
   invoice: "/faturas",
+};
+
+const SCHEDULE_ICON: Record<ScheduleKind, { icon: typeof Inbox; tone: string }> = {
+  assessment: { icon: ClipboardCheck, tone: "text-[#b25d0a]" },
+  task: { icon: ListTodo, tone: "text-[#2b5bb5]" },
+  event: { icon: CalendarDays, tone: "text-[#6a4fb5]" },
+  visit: { icon: Truck, tone: "text-[#4b8f1f]" },
+  reminder: { icon: Bell, tone: "text-[#d24232]" },
 };
 
 /** Jobber status pill: soft background, coloured dot. */
@@ -226,9 +246,22 @@ const fmtStamp = (d: string | Date) =>
     .format(new Date(d));
 const fmtShort = (d: string | Date) =>
   new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" }).format(new Date(d));
+const fmtTime = (hhmm: string) => {
+  const m = hhmm.match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return hhmm;
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? "am" : "pm"}`;
+};
 /** Jobber shows money with pence: £525.00. */
 const formatGBP = (pence: number) => formatPounds(pence / 100);
 const shortRef = (ref: string) => `#${ref.replace(/^[A-Z]+-/i, "")}`;
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join("");
 
 type Tab = "info" | "communication" | "media";
 
@@ -255,6 +288,9 @@ export default async function ClientDetailPage({
   // Work overview filters; the type one also narrows the Communication tab.
   const scope = sp.scope === "all" ? "all" : "active";
   const typeKey = (["request", "quote", "job", "invoice"] as const).find((t) => t === sp.type) ?? null;
+  // Client schedule filters.
+  const stype = (["request", "quote", "job", "invoice"] as const).find((t) => t === sp.stype) ?? null;
+  const sstatus = (["scheduled", "overdue", "done", "cancelled"] as const).find((t) => t === sp.sstatus) ?? null;
   // Files filters.
   const fsrc = (sp.src ?? "").split(",").filter((x): x is "client" | "request" => x === "client" || x === "request");
   const fkinds = (sp.ftype ?? "").split(",").filter((x): x is "images" | "documents" => x === "images" || x === "documents");
@@ -270,6 +306,7 @@ export default async function ClientDetailPage({
     work,
     financials,
     billing,
+    schedule,
     pricing,
     comms,
     lastComm,
@@ -287,6 +324,7 @@ export default async function ClientDetailPage({
       : Promise.resolve({ items: [] as WorkItem[] }),
     getClientFinancials(id),
     tab === "info" ? getClientBilling(id) : Promise.resolve([]),
+    tab === "info" ? getClientSchedule(id) : Promise.resolve([] as ScheduleRow[]),
     tab === "info" ? getRecentPricing(id) : Promise.resolve([]),
     tab === "communication" ? getCommunications(id, typeKey) : Promise.resolve([]),
     getLastCommunication(id),
@@ -820,6 +858,135 @@ export default async function ClientDetailPage({
                     title="Payment methods"
                     body="Once a payment method is requested or added it can be used to automate payment collection"
                   />
+
+                  {/* Client schedule */}
+                  <section className={card}>
+                    <CardHeader
+                      title="Client schedule"
+                      action={
+                        <MenuButton
+                          ariaLabel="Add scheduled item"
+                          className={iconButton}
+                          label={<Plus size={22} />}
+                          items={[
+                            { label: "Request", icon: <Inbox size={18} className="text-[#b25d0a]" />, href: "/solicitacoes/novo" },
+                            {
+                              label: "Appointment",
+                              icon: <CalendarDays size={18} className="text-[#6a4fb5]" />,
+                              dialog: { title: "New appointment", content: <AppointmentForm action={addAppointment.bind(null, id)} /> },
+                            },
+                          ]}
+                        />
+                      }
+                    />
+                    <div className="flex flex-wrap gap-2 px-4 pb-4">
+                      <ChipSelect
+                        label="Status"
+                        value={sstatus ? { scheduled: "Upcoming", overdue: "Overdue", done: "Completed", cancelled: "Cancelled" }[sstatus] : "All"}
+                        active
+                        options={(
+                          [
+                            [null, "All"],
+                            ["scheduled", "Upcoming"],
+                            ["overdue", "Overdue"],
+                            ["done", "Completed"],
+                            ["cancelled", "Cancelled"],
+                          ] as const
+                        ).map(([v, l]) => ({ label: l, href: href({ sstatus: v ?? undefined }), selected: sstatus === v }))}
+                      />
+                      <KindChips selected={stype} hrefFor={(k) => href({ stype: k })} />
+                    </div>
+                    {(() => {
+                      const rows = schedule.filter((r) => (!stype || r.doc === stype) && (!sstatus || r.status === sstatus));
+                      if (rows.length === 0)
+                        return <p className={cn("border-t border-[#dadfe2] px-4 py-4 text-sm", soft)}>{stype || sstatus ? "Nothing scheduled matches this filter." : "Nothing scheduled for this client."}</p>;
+                      return (
+                        <div className="overflow-x-auto">
+                          <table className="w-full min-w-[640px] text-sm">
+                            <thead>
+                              <tr className="border-y border-[#dadfe2]">
+                                <th className={cn(th, "w-[25%]")}>Schedule</th>
+                                <th className={cn(th, "w-[42%]")}>Title</th>
+                                <th className={cn(th, "w-[25%]")}>Assigned</th>
+                                <th className={cn(th, "w-[8%]")} aria-label="Actions" />
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {rows.map((r) => {
+                                const I = SCHEDULE_ICON[r.kind];
+                                const statusText =
+                                  r.status === "done" ? "Completed" : r.status === "overdue" ? "Overdue" : r.status === "cancelled" ? "Cancelled" : "Upcoming";
+                                const cells = (
+                                  <>
+                                    <td className={td}>
+                                      <div className="flex items-center gap-2">
+                                        <I.icon size={22} className={cn("shrink-0", I.tone)} />
+                                        <div>
+                                          <p className={cn("font-bold", text)}>
+                                            {r.date ? fmtNum(r.date) : "Unscheduled"}
+                                            {r.time ? `, ${fmtTime(r.time)}` : ""}
+                                          </p>
+                                          <p className={r.status === "overdue" ? "text-[#b3261e]" : soft}>{statusText}</p>
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td className={td}>
+                                      <p className={text}>{r.title}</p>
+                                      {r.subtitle ? <p className={cn("line-clamp-1", soft)}>{r.subtitle}</p> : null}
+                                    </td>
+                                    <td className={td}>
+                                      {r.assigned.length ? (
+                                        <div className="flex items-center gap-2">
+                                          <div className="flex -space-x-1.5">
+                                            {r.assigned.slice(0, 4).map((n) => (
+                                              <span
+                                                key={n}
+                                                title={n}
+                                                className="grid h-6 w-6 place-items-center rounded-full border border-white bg-[#233d48] text-[10px] font-bold text-white"
+                                              >
+                                                {initials(n)}
+                                              </span>
+                                            ))}
+                                          </div>
+                                          {r.assigned.length === 1 ? <span className={text}>{r.assigned[0]}</span> : null}
+                                        </div>
+                                      ) : (
+                                        <span className={soft}>—</span>
+                                      )}
+                                    </td>
+                                    <td className={cn(td, "text-right")}>
+                                      {r.source === "appointment" ? (
+                                        <ActionMenu
+                                          actions={
+                                            r.status === "done"
+                                              ? [{ label: "Mark as incomplete", action: setAppointmentStatus.bind(null, id, r.id, "scheduled") }]
+                                              : [
+                                                  { label: "Mark as complete", action: setAppointmentStatus.bind(null, id, r.id, "done") },
+                                                  { label: "Cancel", action: setAppointmentStatus.bind(null, id, r.id, "cancelled") },
+                                                ]
+                                          }
+                                        />
+                                      ) : null}
+                                    </td>
+                                  </>
+                                );
+                                const rowCls = r.status === "done" ? "bg-[#eef1f2]" : "";
+                                return r.href ? (
+                                  <ClickableRow key={r.source + r.id} href={r.href} className={cn("border-[#dadfe2]", rowCls)}>
+                                    {cells}
+                                  </ClickableRow>
+                                ) : (
+                                  <tr key={r.source + r.id} className={cn("border-b border-[#dadfe2] last:border-0", rowCls)}>
+                                    {cells}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    })()}
+                  </section>
 
                   {/* Recent pricing */}
                   {pricing.length ? (
