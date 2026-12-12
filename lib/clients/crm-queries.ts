@@ -363,13 +363,16 @@ export async function getClientFinancials(
   };
 }
 
+/** `kind` keeps only the messages sent about that type of document. */
 export async function getCommunications(
   clientId: string,
+  kind: WorkItem["kind"] | null = null,
 ): Promise<Communication[]> {
   return sql<Communication[]>`
     select id, channel, direction, subject, body, status, request_id,
            quote_id, job_id, invoice_id, sent_at, opened_at, created_at
     from communications where client_id = ${clientId}
+      ${kind ? sql`and ${sql(`${kind}_id`)} is not null` : sql``}
     order by created_at desc limit 100
   `;
 }

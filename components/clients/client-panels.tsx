@@ -151,12 +151,20 @@ function StatusTag({ status }: { status: string }) {
   );
 }
 
-export function CommunicationList({ rows, companyName }: { rows: CommRow[]; companyName: string }) {
+export function CommunicationList({
+  rows,
+  companyName,
+  emptyText = "No communications with this client yet.",
+}: {
+  rows: CommRow[];
+  companyName: string;
+  emptyText?: string;
+}) {
   const [open, setOpen] = useState<CommRow | null>(null);
   if (rows.length === 0) {
     return (
       <div className={cn(panel, "px-4 py-10 text-center text-sm", JB.soft)}>
-        No communications with this client yet.
+        {emptyText}
       </div>
     );
   }

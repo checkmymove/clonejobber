@@ -160,6 +160,36 @@ function CardHeader({ title, action, id }: { title: string; action?: ReactNode; 
   );
 }
 
+/** Filter pills Requests / Quotes / Jobs / Invoices; clicking the selected one clears it. */
+function KindChips({
+  selected,
+  hrefFor,
+}: {
+  selected: WorkItem["kind"] | null;
+  hrefFor: (kind: WorkItem["kind"] | undefined) => string;
+}) {
+  return (["request", "quote", "job", "invoice"] as const).map((k) => {
+    const I = KIND_ICON[k];
+    const on = selected === k;
+    return (
+      <Link
+        key={k}
+        href={hrefFor(on ? undefined : k)}
+        scroll={false}
+        aria-current={on ? "true" : undefined}
+        className={cn(
+          "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm",
+          ink,
+          on ? "border-transparent bg-[#dcdad5]" : "border-[#dadfe2] bg-white hover:bg-[#f4f6f6]",
+        )}
+      >
+        <I.icon size={20} className={I.tone} />
+        {I.label}
+      </Link>
+    );
+  });
+}
+
 /** Thin banner card (Contacts, Payment methods). */
 function Banner({ icon, title, body, action }: { icon: ReactNode; title: string; body: string; action?: ReactNode }) {
   return (
@@ -221,7 +251,7 @@ export default async function ClientDetailPage({
   const c = await getCrmClient(id);
   if (!c) notFound();
 
-  // Work overview filters.
+  // Work overview filters; the type one also narrows the Communication tab.
   const scope = sp.scope === "all" ? "all" : "active";
   const typeKey = (["request", "quote", "job", "invoice"] as const).find((t) => t === sp.type) ?? null;
   // Files filters.
@@ -256,7 +286,7 @@ export default async function ClientDetailPage({
     getClientFinancials(id),
     tab === "info" ? getClientBilling(id) : Promise.resolve([]),
     tab === "info" ? getRecentPricing(id) : Promise.resolve([]),
-    tab === "communication" ? getCommunications(id) : Promise.resolve([]),
+    tab === "communication" ? getCommunications(id, typeKey) : Promise.resolve([]),
     getLastCommunication(id),
     tab === "media"
       ? getClientFiles(
@@ -661,25 +691,7 @@ export default async function ClientDetailPage({
                           { label: "All", href: href({ scope: "all" }), selected: scope === "all" },
                         ]}
                       />
-                      {(["request", "quote", "job", "invoice"] as const).map((k) => {
-                        const I = KIND_ICON[k];
-                        const on = typeKey === k;
-                        return (
-                          <Link
-                            key={k}
-                            href={href({ type: on ? undefined : k })}
-                            scroll={false}
-                            className={cn(
-                              "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm",
-                              ink,
-                              on ? "border-transparent bg-[#dcdad5]" : "border-[#dadfe2] bg-white hover:bg-[#f4f6f6]",
-                            )}
-                          >
-                            <I.icon size={20} className={I.tone} />
-                            {I.label}
-                          </Link>
-                        );
-                      })}
+                      <KindChips selected={typeKey} hrefFor={(k) => href({ type: k })} />
                     </div>
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[640px] text-sm">
@@ -851,43 +863,49 @@ export default async function ClientDetailPage({
               ) : null}
 
               {tab === "communication" ? (
-                <CommunicationList
-                  companyName={companyName}
-                  rows={comms.map((m): CommRow => {
-                    const isEmail = m.channel === "email";
-                    const address = isEmail ? c.email : c.phone_mobile || c.phone;
-                    const doc = m.invoice_id ? "Invoice" : m.quote_id ? "Quote" : m.job_id ? "Job" : null;
-                    return {
-                      id: m.id,
-                      channel: m.channel,
-                      to: `${c.first_name} ${c.last_name}, ${address}`,
-                      toAddress: address,
-                      date: fmtShort(m.sent_at ?? m.created_at),
-                      sentOn: fmtStamp(m.sent_at ?? m.created_at),
-                      subject: m.subject,
-                      // Drop the email header line (company name) so the text starts at the message.
-                      text: htmlToText(m.body).replace(new RegExp(`^${companyName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`), ""),
-                      status: m.status,
-                      dialogTitle:
-                        m.status === "logged"
-                          ? "Message logged"
-                          : doc
-                            ? `${doc} ${isEmail ? "email" : "text"} sent`
-                            : isEmail
-                              ? "Email sent"
-                              : "Text message sent",
-                      link: m.invoice_id
-                        ? { href: `/faturas/${m.invoice_id}`, label: "View invoice" }
-                        : m.quote_id
-                          ? { href: `/cotacoes/${m.quote_id}`, label: "View quote" }
-                          : m.job_id
-                            ? { href: `/servicos/${m.job_id}`, label: "View job" }
-                            : m.request_id
-                              ? { href: `/solicitacoes/${m.request_id}`, label: "View request" }
-                              : null,
-                    };
-                  })}
-                />
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <KindChips selected={typeKey} hrefFor={(k) => href({ type: k })} />
+                  </div>
+                  <CommunicationList
+                    companyName={companyName}
+                    emptyText={typeKey ? `No ${KIND_WORD[typeKey].toLowerCase()} communications with this client.` : undefined}
+                    rows={comms.map((m): CommRow => {
+                      const isEmail = m.channel === "email";
+                      const address = isEmail ? c.email : c.phone_mobile || c.phone;
+                      const doc = m.invoice_id ? "Invoice" : m.quote_id ? "Quote" : m.job_id ? "Job" : null;
+                      return {
+                        id: m.id,
+                        channel: m.channel,
+                        to: `${c.first_name} ${c.last_name}, ${address}`,
+                        toAddress: address,
+                        date: fmtShort(m.sent_at ?? m.created_at),
+                        sentOn: fmtStamp(m.sent_at ?? m.created_at),
+                        subject: m.subject,
+                        // Drop the email header line (company name) so the text starts at the message.
+                        text: htmlToText(m.body).replace(new RegExp(`^${companyName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`), ""),
+                        status: m.status,
+                        dialogTitle:
+                          m.status === "logged"
+                            ? "Message logged"
+                            : doc
+                              ? `${doc} ${isEmail ? "email" : "text"} sent`
+                              : isEmail
+                                ? "Email sent"
+                                : "Text message sent",
+                        link: m.invoice_id
+                          ? { href: `/faturas/${m.invoice_id}`, label: "View invoice" }
+                          : m.quote_id
+                            ? { href: `/cotacoes/${m.quote_id}`, label: "View quote" }
+                            : m.job_id
+                              ? { href: `/servicos/${m.job_id}`, label: "View job" }
+                              : m.request_id
+                                ? { href: `/solicitacoes/${m.request_id}`, label: "View request" }
+                                : null,
+                      };
+                    })}
+                  />
+                </>
               ) : null}
 
               {tab === "media" ? (
