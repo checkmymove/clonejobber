@@ -2,9 +2,8 @@
 
 import { openPicker } from "@/components/date-field";
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { createInvoice, saveInvoiceAndMarkSent, saveInvoiceAndPrepareSend, updateInvoice } from "@/lib/invoices/actions";
-import { SendDialog, useSendDialog } from "@/components/funnel/send-dialog";
+import { openSendDialog } from "@/components/funnel/send-dialog";
 import { ClientSelect } from "@/components/funnel/client-select";
 import { StickySaveBar } from "@/components/forms/sticky-save-bar";
 import { TotalsEditor } from "@/components/funnel/totals-editor";
@@ -78,8 +77,6 @@ export function NewInvoiceForm({
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [savedInvoiceId, setSavedInvoiceId] = useState(invoiceId);
-  const sender = useSendDialog();
-  const router = useRouter();
   const [number, setNumber] = useState(initialNumber ?? "554");
   const [terms, setTerms] = useState(initialTerms ?? "due_on_receipt");
   const [askReview, setAskReview] = useState(true);
@@ -144,7 +141,7 @@ export function NewInvoiceForm({
         setError(prepared.message || Object.values(prepared.errors ?? {})[0] || "Could not prepare the message.");
         return;
       }
-      sender.show(prepared.draft);
+      openSendDialog({ draft: prepared.draft, doneHref: `/faturas/${prepared.draft.id}` });
       return;
     }
     const result =
@@ -161,7 +158,6 @@ export function NewInvoiceForm({
   }
 
   return (
-    <>
     <form
       className="space-y-5 pb-24"
       onSubmit={async (event) => {
@@ -466,13 +462,5 @@ export function NewInvoiceForm({
         ]}
       />
     </form>
-    {sender.draft ? (
-      <SendDialog
-        draft={sender.draft}
-        onClose={sender.close}
-        onDone={() => router.push(`/faturas/${sender.draft?.id}`)}
-      />
-    ) : null}
-    </>
   );
 }

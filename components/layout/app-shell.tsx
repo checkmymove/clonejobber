@@ -29,6 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/actions";
+import { SendDialogHost } from "@/components/funnel/send-dialog";
 import { CompleteVisitHost } from "@/components/jobs/complete-visit-dialog";
 import { ShellHeaderProvider } from "@/components/layout/shell-header";
 import { Avatar } from "@/components/team/team-ui";
@@ -498,6 +499,7 @@ export function AppShell({
       </div>
 
       <CompleteVisitHost />
+      <SendDialogHost />
 
       {/* Mobile drawer */}
       {mobileOpen ? (

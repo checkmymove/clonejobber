@@ -10,7 +10,7 @@ import {
 } from "@/components/jobs/job-schedule-card";
 import { useRouter } from "next/navigation";
 import { createJob, saveJobAndConvert, saveJobAndPrepareSend, updateJob } from "@/lib/jobs/actions";
-import { SendDialog, useSendDialog } from "@/components/funnel/send-dialog";
+import { openSendDialog } from "@/components/funnel/send-dialog";
 import { ClientSelect } from "@/components/funnel/client-select";
 import { StickySaveBar } from "@/components/forms/sticky-save-bar";
 import { TotalsEditor } from "@/components/funnel/totals-editor";
@@ -169,7 +169,6 @@ export function NewJobForm({
   );
 
   const [savedJobId, setSavedJobId] = useState(jobId);
-  const sender = useSendDialog();
   const router = useRouter();
 
   async function submit(followUp?: "invoice" | "send") {
@@ -223,7 +222,7 @@ export function NewJobForm({
         setError(prepared.message || Object.values(prepared.errors ?? {})[0] || "Could not prepare the message.");
         return;
       }
-      sender.show(prepared.draft);
+      openSendDialog({ draft: prepared.draft, doneHref: `/servicos/${prepared.draft.id}` });
       return;
     }
     const result =
@@ -239,7 +238,6 @@ export function NewJobForm({
   }
 
   return (
-    <>
     <form
       className="space-y-5 pb-24"
       onSubmit={async (event) => {
@@ -465,13 +463,5 @@ export function NewJobForm({
         ]}
       />
     </form>
-    {sender.draft ? (
-      <SendDialog
-        draft={sender.draft}
-        onClose={sender.close}
-        onDone={() => router.push(`/servicos/${sender.draft?.id}`)}
-      />
-    ) : null}
-    </>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import { Check, FileText, Mail, MessageSquare, Paperclip, X } from "lucide-react";
 import { documentEmailHtml, stampImagePath } from "@/lib/email/templates";
 import { prepareSend, removeSendAttachment, sendDocument, uploadSendAttachment } from "@/lib/send/actions";
@@ -39,6 +40,50 @@ export function useSendDialog() {
     },
     show: setDraft,
   };
+}
+
+// Send dialog opened by a form that has just created its document. Saving a job's invoice
+// (or a quote's job) makes the "new" page redirect to the edit page, which remounts the
+// form: a dialog held by the form would vanish and need a second click. It lives in the shell.
+type HostedSend = { draft: SendDraft; doneHref: string };
+let hosted: HostedSend | null = null;
+const hostListeners = new Set<() => void>();
+
+/** Opens the send dialog over whatever page is showing; after a send it goes to doneHref. */
+export function openSendDialog(next: HostedSend | null) {
+  hosted = next;
+  hostListeners.forEach((listener) => listener());
+}
+
+function subscribeHost(listener: () => void) {
+  hostListeners.add(listener);
+  return () => {
+    hostListeners.delete(listener);
+  };
+}
+
+/** Mounted once in the app shell. */
+export function SendDialogHost() {
+  const router = useRouter();
+  const current = useSyncExternalStore(subscribeHost, () => hosted, () => null);
+  useEffect(() => {
+    // Browser back/forward leaves the document behind, so the dialog goes too.
+    const close = () => openSendDialog(null);
+    window.addEventListener("popstate", close);
+    return () => window.removeEventListener("popstate", close);
+  }, []);
+  if (!current) return null;
+  return (
+    <SendDialog
+      key={`${current.draft.kind}-${current.draft.id}`}
+      draft={current.draft}
+      onClose={() => openSendDialog(null)}
+      onDone={() => {
+        openSendDialog(null);
+        router.push(current.doneHref);
+      }}
+    />
+  );
 }
 
 /**
