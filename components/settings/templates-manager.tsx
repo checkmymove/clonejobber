@@ -24,7 +24,7 @@ const USED_BY: Partial<Record<TemplateKey, string>> = {
   job_booking: "Used by Send email & text on a job",
   invoice_sent: "Used by Send email & text on an invoice",
   invoice_followup: "Used by Send payment reminder on a sent, unpaid invoice",
-  payment_receipt: "Used by Save and Email Receipt on a payment",
+  payment_receipt: "Used by Send email & text on a payment",
 };
 
 /** Jobber Settings › Emails & Text Messages: templates for every stage of the funnel. */

@@ -13,7 +13,8 @@ import {
   type PaymentInput,
   type PaymentResult,
 } from "@/lib/payments/engine";
-import { sendPaymentReceipt } from "@/lib/payments/receipt";
+import { buildSendDraft } from "@/lib/send/drafts";
+import type { SendDraft } from "@/lib/send/types";
 
 function refresh(paymentId?: string) {
   revalidatePath("/pagamentos");
@@ -31,26 +32,41 @@ function safeReturn(path: string | undefined): string | null {
   return path;
 }
 
-export async function createPayment(
-  input: PaymentInput,
-  options: { emailReceipt?: boolean; returnTo?: string } = {},
-): Promise<PaymentResult> {
+async function savePayment(input: PaymentInput): Promise<PaymentResult> {
   await requireAdmin();
   const companyId = await getCompanyId();
   if (!companyId) return { ok: false, message: "Company not found." };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const saved = await sql.begin((tx: any) => recordPayment(tx, companyId, input));
-  if (!saved.ok || !saved.id) return saved;
-  refresh(saved.id);
+  if (saved.ok && saved.id) refresh(saved.id);
+  return saved;
+}
 
-  if (options.emailReceipt) {
-    const sent = await sendPaymentReceipt(companyId, saved.id);
-    if (!sent.ok) {
-      return { ok: false, id: saved.id, message: `Payment saved. Receipt not sent: ${sent.message}` };
-    }
-  }
+export async function createPayment(
+  input: PaymentInput,
+  options: { returnTo?: string } = {},
+): Promise<PaymentResult> {
+  const saved = await savePayment(input);
+  if (!saved.ok || !saved.id) return saved;
   redirect(safeReturn(options.returnTo) ?? `/pagamentos/${saved.id}`);
+}
+
+/** Save button "Send email & text": saves the payment, then opens the send dialog with the receipt. */
+export async function createPaymentAndPrepareSend(
+  input: PaymentInput,
+  options: { returnTo?: string } = {},
+): Promise<PaymentResult & { draft?: SendDraft; doneHref?: string }> {
+  const saved = await savePayment(input);
+  if (!saved.ok || !saved.id) return saved;
+  const prepared = await buildSendDraft("payment", saved.id);
+  if (!prepared.ok) return { ok: false, id: saved.id, message: prepared.message };
+  return {
+    ok: true,
+    id: saved.id,
+    draft: prepared.draft,
+    doneHref: safeReturn(options.returnTo) ?? `/pagamentos/${saved.id}`,
+  };
 }
 
 export async function updatePayment(
@@ -74,13 +90,4 @@ export async function removePayment(paymentId: string): Promise<PaymentResult> {
   if (!result.ok) return result;
   refresh(paymentId);
   redirect("/pagamentos");
-}
-
-export async function emailPaymentReceipt(paymentId: string): Promise<PaymentResult> {
-  await requireAdmin();
-  const companyId = await getCompanyId();
-  if (!companyId) return { ok: false, message: "Company not found." };
-  const sent = await sendPaymentReceipt(companyId, paymentId);
-  if (sent.ok) refresh(paymentId);
-  return { ok: sent.ok, id: paymentId, message: sent.message };
 }

@@ -6,8 +6,9 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CreditCard, Mail } from "lucide-react";
 import { ClientSelect, ClientSummaryCard, type RichClient } from "@/components/funnel/client-select";
+import { openSendDialog } from "@/components/funnel/send-dialog";
 import { StickySaveBar } from "@/components/forms/sticky-save-bar";
-import { createPayment } from "@/lib/payments/actions";
+import { createPayment, createPaymentAndPrepareSend } from "@/lib/payments/actions";
 import { PAYMENT_METHODS, paymentDetailsText } from "@/lib/payments/constants";
 import { formatDateNumericLondon, formatPounds, padMoney } from "@/lib/format";
 
@@ -110,30 +111,39 @@ export function PaymentForm({
     });
   }
 
-  async function submit(emailReceipt: boolean) {
+  async function submit(followUp?: "send") {
     setError("");
     setPending(true);
-    const result = await createPayment(
-      {
-        clientId,
-        kind,
-        method,
-        paidOn,
-        reference,
-        details: shownDetails,
-        quoteId: kind === "deposit" ? quoteId : undefined,
-        amount: kind === "deposit" ? depositAmount : undefined,
-        allocations:
-          kind === "payment" ? selected.map((i) => ({ invoiceId: i.id, amount: amounts[i.id] ?? "" })) : [],
-      },
-      { emailReceipt, returnTo },
-    );
-    setPending(false);
-    if (result && !result.ok) {
-      if (result.id) {
-        router.push(`/pagamentos/${result.id}`);
+    const payload = {
+      clientId,
+      kind,
+      method,
+      paidOn,
+      reference,
+      details: shownDetails,
+      quoteId: kind === "deposit" ? quoteId : undefined,
+      amount: kind === "deposit" ? depositAmount : undefined,
+      allocations:
+        kind === "payment" ? selected.map((i) => ({ invoiceId: i.id, amount: amounts[i.id] ?? "" })) : [],
+    };
+    if (followUp === "send") {
+      const prepared = await createPaymentAndPrepareSend(payload, { returnTo });
+      if (prepared.id) {
+        // The payment exists from here on: leave the form (still pending, so it cannot be
+        // recorded twice). The dialog lives in the shell and stays open over the payment page.
+        if (prepared.draft) {
+          openSendDialog({ draft: prepared.draft, doneHref: prepared.doneHref ?? `/pagamentos/${prepared.id}` });
+        }
+        router.replace(`/pagamentos/${prepared.id}`);
         return;
       }
+      setPending(false);
+      setError(prepared.message || Object.values(prepared.errors ?? {})[0] || "Could not save the payment.");
+      return;
+    }
+    const result = await createPayment(payload, { returnTo });
+    setPending(false);
+    if (result && !result.ok) {
       setError(result.message || Object.values(result.errors ?? {})[0] || "Could not save the payment.");
     }
   }
@@ -145,7 +155,7 @@ export function PaymentForm({
       className="space-y-6 pb-24"
       onSubmit={async (event) => {
         event.preventDefault();
-        await submit(false);
+        await submit();
       }}
     >
       <div className="flex items-center gap-2">
@@ -351,9 +361,9 @@ export function PaymentForm({
         saveLabel="Save"
         menuItems={[
           {
-            label: "Save and Email Receipt",
+            label: "Send email & text",
             icon: <Mail size={18} />,
-            onClick: () => void submit(true),
+            onClick: () => void submit("send"),
           },
         ]}
       />
