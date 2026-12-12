@@ -8,6 +8,7 @@ import { getJobDetail } from "@/lib/jobs/queries";
 import { getQuoteDetail } from "@/lib/quotes/queries";
 import { getPaymentDetail } from "@/lib/payments/queries";
 import { paymentMethodLabel } from "@/lib/payments/constants";
+import { encodeFileName } from "@/lib/email/mime";
 import { moneyText, pdfFileName, renderDocumentPdf, type PdfRow } from "./document";
 
 export type BuiltPdf = { bytes: Uint8Array; fileName: string; companyId: string };
@@ -72,7 +73,7 @@ export async function buildQuotePdf(quoteId: string): Promise<BuiltPdf | null> {
       .join("\n"),
     appendix: q.message.trim() ? { title: "Terms and conditions", body: q.message } : undefined,
   });
-  return { bytes, fileName: pdfFileName("quote", q.number), companyId: q.company_id };
+  return { bytes, fileName: pdfFileName("Quote", q.client_name), companyId: q.company_id };
 }
 
 export async function buildJobPdf(jobId: string): Promise<BuiltPdf | null> {
@@ -109,7 +110,7 @@ export async function buildJobPdf(jobId: string): Promise<BuiltPdf | null> {
       .filter((line, index, all) => line || (index > 0 && all[index - 1]))
       .join("\n"),
   });
-  return { bytes, fileName: pdfFileName("job", j.number), companyId: company.id };
+  return { bytes, fileName: pdfFileName("Job", j.client_name), companyId: company.id };
 }
 
 const INVOICE_NOTE = "Thank you for your business. Please contact us with any questions regarding this invoice.";
@@ -149,10 +150,10 @@ export async function buildInvoicePdf(invoiceId: string): Promise<BuiltPdf | nul
         : undefined,
     stamp: status === "paid" ? "PAID" : status === "past_due" ? "PAST DUE" : undefined,
   });
-  return { bytes, fileName: pdfFileName("invoice", inv.number), companyId: company.id };
+  return { bytes, fileName: pdfFileName("Invoice", inv.client_name), companyId: company.id };
 }
 
-/** receipt.pdf: what was paid, how, and which invoices (or quote deposit) it went to. */
+/** Payment receipt: what was paid, how, and which invoices (or quote deposit) it went to. */
 export async function buildReceiptPdf(paymentId: string): Promise<BuiltPdf | null> {
   const p = await getPaymentDetail(paymentId);
   if (!p) return null;
@@ -199,15 +200,18 @@ export async function buildReceiptPdf(paymentId: string): Promise<BuiltPdf | nul
       .join("\n\n"),
     stamp: "PAID",
   });
-  return { bytes, fileName: "receipt.pdf", companyId: company.id };
+  return { bytes, fileName: pdfFileName("Receipt", p.client_name), companyId: company.id };
 }
+
+const asciiName = (name: string) => name.normalize("NFD").replace(/[^\x20-\x7e]/g, "");
 
 export function pdfDownload(pdf: BuiltPdf, disposition: "attachment" | "inline" = "attachment"): Response {
   return new Response(Buffer.from(pdf.bytes), {
     status: 200,
     headers: {
       "content-type": "application/pdf",
-      "content-disposition": `${disposition}; filename="${pdf.fileName}"`,
+      // Headers are ASCII: the plain name drops accents, filename* keeps them.
+      "content-disposition": `${disposition}; filename="${asciiName(pdf.fileName)}"; filename*=UTF-8''${encodeFileName(pdf.fileName)}`,
       "cache-control": "private, no-store",
     },
   });

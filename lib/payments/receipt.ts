@@ -87,7 +87,12 @@ export async function sendPaymentReceipt(
       to: p.client_email,
       subject,
       html,
-      attachments: pdfs.map((pdf) => ({ fileName: pdf.fileName, mimeType: "application/pdf", data: pdf.bytes })),
+      // One payment can cover several invoices of the same client: number the repeated names.
+      attachments: pdfs.map((pdf, i) => ({
+        fileName: i ? pdf.fileName.replace(/\.pdf$/, ` (${i + 1}).pdf`) : pdf.fileName,
+        mimeType: "application/pdf",
+        data: pdf.bytes,
+      })),
       inlineImages: [
         { contentId: "company-logo", fileName: "logo.png", mimeType: "image/png", data: Buffer.from(LOGO_PNG_BASE64, "base64") },
       ],

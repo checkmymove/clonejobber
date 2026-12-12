@@ -37,7 +37,10 @@ describe("document pdf", () => {
   it("formats money, names and unsupported characters", () => {
     assert.equal(moneyText(125050), "£1,250.50");
     assert.equal(moneyText(-500), "-£5.00");
-    assert.equal(pdfFileName("invoice", "INV 0004"), "invoice_INV-0004.pdf");
+    assert.equal(pdfFileName("Invoice", "Maria  Silva "), "Invoice Maria Silva.pdf");
+    assert.equal(pdfFileName("Quote", "José D'Ávila"), "Quote José D'Ávila.pdf");
+    assert.equal(pdfFileName("Job", 'A/B "Ltd"\r\nX'), "Job A B Ltd X.pdf");
+    assert.equal(pdfFileName("Receipt", ""), "Receipt.pdf");
     assert.equal(pdfSafe("Booked ✅ “today”"), "Booked  “today”");
   });
 });

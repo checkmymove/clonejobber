@@ -13,6 +13,11 @@ export function encodeHeader(value: string): string {
   return `=?UTF-8?B?${Buffer.from(value, "utf8").toString("base64")}?=`;
 }
 
+/** Percent-encoded UTF-8 for `filename*=` (RFC 5987 / 2231), used when a name has accents. */
+export function encodeFileName(name: string): string {
+  return encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
 export type EmailAttachment = { fileName: string; mimeType: string; data: Uint8Array };
 /** Image shown inside the HTML through `cid:<contentId>` (logos), so it needs no public URL. */
 export type InlineImage = { contentId: string; fileName: string; mimeType: string; data: Uint8Array };
@@ -80,8 +85,11 @@ export function buildRawEmail(input: {
       const name = file.fileName.replace(/["\r\n]/g, "");
       return [
         `--${boundary}`,
-        `Content-Type: ${file.mimeType}; name="${name}"`,
-        `Content-Disposition: attachment; filename="${name}"`,
+        `Content-Type: ${file.mimeType}; name="${encodeHeader(name)}"`,
+        // Names with accents travel encoded (RFC 2231); plain ones stay readable.
+        /^[\x20-\x7e]*$/.test(name)
+          ? `Content-Disposition: attachment; filename="${name}"`
+          : `Content-Disposition: attachment; filename*=UTF-8''${encodeFileName(name)}`,
         "Content-Transfer-Encoding: base64",
         "",
         foldedBase64(file.data),

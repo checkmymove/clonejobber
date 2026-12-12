@@ -37,7 +37,7 @@ export function PaymentHeaderActions({ paymentId }: { paymentId: string }) {
           },
         ]}
       />
-      {/* Same dialog as the funnel: email with live preview and receipt.pdf attached, plus a text. */}
+      {/* Same dialog as the funnel: email with live preview and the receipt PDF attached, plus a text. */}
       <ActionButton label="Send Receipt" icon={<Mail size={16} />} run={() => sender.open("payment", paymentId)} />
       {sender.draft ? (
         <SendDialog

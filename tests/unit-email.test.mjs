@@ -35,6 +35,17 @@ describe("mime", () => {
     assert.match(raw, /JVBERg==/);
     assert.match(raw, /--b1--/);
   });
+  it("encodes attachment names with accents", () => {
+    const raw = buildRawEmail({
+      from: "Ops <ops@example.com>",
+      to: "client@example.co.uk",
+      subject: "Invoice",
+      html: "<p>Hello</p>",
+      attachments: [{ fileName: "Invoice José D'Ávila.pdf", mimeType: "application/pdf", data: new Uint8Array([37]) }],
+    });
+    assert.match(raw, /filename\*=UTF-8''Invoice%20Jos%C3%A9%20D%27%C3%81vila\.pdf/);
+    assert.match(raw, /name="=\?UTF-8\?B\?/);
+  });
   it("carries inline images as multipart/related", () => {
     const raw = buildRawEmail({
       from: "Ops <ops@example.com>",

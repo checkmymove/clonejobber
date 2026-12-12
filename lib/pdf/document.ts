@@ -333,7 +333,11 @@ export async function renderDocumentPdf(doc: DocumentPdf): Promise<Uint8Array> {
   return pdf.save();
 }
 
-export function pdfFileName(prefix: string, number: string): string {
-  const safe = number.replace(/[^A-Za-z0-9_-]+/g, "-");
-  return `${prefix}_${safe || "document"}.pdf`;
+export type PdfKind = "Quote" | "Job" | "Invoice" | "Receipt";
+
+/** What the client sees on the attachment: "Invoice Maria Silva.pdf". */
+export function pdfFileName(kind: PdfKind, clientName: string): string {
+  // Characters file systems and mail headers don't take; accents are kept.
+  const name = clientName.replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80).trim();
+  return `${name ? `${kind} ${name}` : kind}.pdf`;
 }

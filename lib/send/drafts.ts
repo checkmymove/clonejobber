@@ -147,7 +147,7 @@ async function quoteDraft(company: Company, id: string): Promise<Result> {
         to: normalizePhone(q.client_phone),
         message: withLink(letter.sms, url),
       },
-      attachment: pdfFileName("quote", q.number),
+      attachment: pdfFileName("Quote", q.client_name),
     },
   };
 }
@@ -195,7 +195,7 @@ async function jobDraft(company: Company, id: string): Promise<Result> {
     number: j.number,
     clientName: j.client_name,
     viewUrl: url,
-    attachment: pdfFileName("job", j.number),
+    attachment: pdfFileName("Job", j.client_name),
   };
   if (!j.needs_packing) {
     return {
@@ -284,13 +284,13 @@ async function invoiceDraft(company: Company, id: string): Promise<Result> {
         message: letter.message,
       },
       sms: { to: normalizePhone(inv.client_phone), message: withLink(letter.sms, url) },
-      attachment: pdfFileName("invoice", inv.number),
+      attachment: pdfFileName("Invoice", inv.client_name),
       stamp: listStatus === "past_due" ? "past_due" : listStatus === "paid" ? "paid" : undefined,
     },
   };
 }
 
-/** Payment receipt: the account's receipt template, the PAID card and receipt.pdf attached. */
+/** Payment receipt: the account's receipt template, the PAID card and the receipt PDF attached. */
 async function paymentDraft(company: Company, id: string): Promise<Result> {
   const p = await getPaymentDetail(id);
   if (!p) return { ok: false, message: "Payment not found." };
@@ -319,7 +319,7 @@ async function paymentDraft(company: Company, id: string): Promise<Result> {
       },
       email: { to: p.client_email ?? "", subject: letter.subject, message: letter.message },
       sms: { to: normalizePhone(p.client_phone ?? ""), message: letter.sms },
-      attachment: "receipt.pdf",
+      attachment: pdfFileName("Receipt", p.client_name),
       stamp: "paid",
     },
   };
