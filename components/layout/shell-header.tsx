@@ -32,7 +32,7 @@ function useWide() {
 }
 
 /**
- * Header of a funnel detail page (request, quote, job). On wide screens the title
+ * Header of a funnel detail page (request, quote, job, invoice). On wide screens the title
  * and the buttons (More and the ones beside it) become a second row of the top bar,
  * under the search, bell and user, so they stay in view while scrolling; on narrow
  * screens it is the usual PageHeader.

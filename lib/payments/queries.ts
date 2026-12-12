@@ -295,3 +295,47 @@ export async function getPaymentMetrics(companyId: string): Promise<PaymentMetri
     paidOnTimeRatePrev: r?.on_time_prev ?? null,
   };
 }
+
+/**
+ * Collection address of the move being paid: the request behind the invoice or quote,
+ * then the job's own address, then the client's latest request. Empty when there is none.
+ */
+export async function getCollectionAddress(
+  clientId: string,
+  from: { invoiceId: string | null; quoteId: string | null },
+): Promise<string> {
+  const rows = await sql<{ address: string; postcode: string }[]>`
+    with doc as (
+      select coalesce(j.request_id, q.request_id, jq.request_id) as request_id, j.pickup_address, 0 as rank
+      from invoices i
+      left join jobs j on j.id = i.job_id
+      left join quotes q on q.id = i.quote_id
+      left join quotes jq on jq.id = j.quote_id
+      where i.id = ${from.invoiceId}::uuid and i.client_id = ${clientId}
+      union all
+      select q.request_id, null, 1
+      from quotes q where q.id = ${from.quoteId}::uuid and q.client_id = ${clientId}
+    ), found as (
+      select l.address, l.postcode, d.rank * 2 as rank, null::timestamptz as at
+      from doc d
+      join request_locations l on l.request_id = d.request_id and l.kind = 'pickup' and l.position = 0
+      union all
+      select d.pickup_address, '', d.rank * 2 + 1, null from doc d
+      union all
+      select l.address, l.postcode, 10, r.submitted_at
+      from requests r
+      join request_locations l on l.request_id = r.id and l.kind = 'pickup' and l.position = 0
+      where r.client_id = ${clientId}
+    )
+    select address, postcode from found
+    where coalesce(address, '') <> ''
+    order by rank, at desc nulls last
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) return "";
+  const squash = (s: string) => s.replace(/\s/g, "").toLowerCase();
+  return row.postcode && !squash(row.address).includes(squash(row.postcode))
+    ? `${row.address}, ${row.postcode}`
+    : row.address;
+}

@@ -32,7 +32,9 @@ import {
   LineItemsCard,
   type TotalRow,
 } from "@/components/funnel/document-cards";
-import { PageHeader } from "@/components/ui";
+import { ArrowLeft } from "lucide-react";
+import { ShellPageHeader } from "@/components/layout/shell-header";
+import { buttonOutline } from "@/components/ui";
 import { getFunnelMedia } from "@/lib/funnel/media";
 import { MediaSidebar } from "@/components/funnel/media-sidebar";
 
@@ -97,27 +99,21 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
 
   return (
     <div>
-      <PageHeader
-        title={`${inv.number} · ${inv.client_name}`}
-        subtitle={inv.subject}
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/faturas"
-              className="inline-flex h-10 items-center rounded-xl border border-line bg-card px-4 text-sm font-bold text-ink hover:bg-cream"
-            >
-              ← Back
-            </Link>
-            <InvoiceHeaderActions
-              invoiceId={inv.id}
-              clientId={inv.client_id}
-              status={inv.status}
-              balance={inv.balance}
-              paymentCount={payments.filter((p) => p.kind !== "deposit").length}
-            />
-          </div>
-        }
-      />
+      <ShellPageHeader title={`${inv.number} • ${inv.client_name}`} subtitle={inv.subject}>
+        <div className="flex flex-wrap items-center gap-2">
+          <InvoiceHeaderActions
+            invoiceId={inv.id}
+            clientId={inv.client_id}
+            status={inv.status}
+            balance={inv.balance}
+            paymentCount={payments.filter((p) => p.kind !== "deposit").length}
+          />
+          <Link href="/faturas" className={buttonOutline}>
+            <ArrowLeft size={17} aria-hidden />
+            Back
+          </Link>
+        </div>
+      </ShellPageHeader>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <StatusPill badge={meta.badge} dot={meta.dot} label={meta.label} />

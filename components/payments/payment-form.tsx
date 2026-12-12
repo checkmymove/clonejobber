@@ -4,7 +4,7 @@ import { openPicker } from "@/components/date-field";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CreditCard, Mail } from "lucide-react";
-import { ClientSelect, type RichClient } from "@/components/funnel/client-select";
+import { ClientSelect, ClientSummaryCard, type RichClient } from "@/components/funnel/client-select";
 import { StickySaveBar } from "@/components/forms/sticky-save-bar";
 import { createPayment } from "@/lib/payments/actions";
 import { PAYMENT_METHODS, paymentDetailsText } from "@/lib/payments/constants";
@@ -41,6 +41,8 @@ const toPence = (raw: string) => Math.round((Number(raw.replace(/[£\s]/g, "").r
 export function PaymentForm({
   clients,
   clientId,
+  clientLocked,
+  collectionAddress,
   invoices,
   quotes,
   initialKind,
@@ -51,6 +53,10 @@ export function PaymentForm({
 }: {
   clients: RichClient[];
   clientId: string;
+  /** Opened from a client, invoice, quote, job or request: the client cannot be changed here. */
+  clientLocked: boolean;
+  /** Collection address of the move being paid; empty shows the address on the client record. */
+  collectionAddress: string;
   invoices: FormInvoice[];
   quotes: FormQuote[];
   initialKind: "payment" | "deposit";
@@ -149,15 +155,21 @@ export function PaymentForm({
       </div>
       <p className={`text-4xl font-extrabold tracking-tight ${ink}`}>{formatPounds(total / 100)}</p>
 
-      <ClientSelect
-        clients={clients}
-        value={clientId}
-        onChange={(id) => {
-          const params = new URLSearchParams({ clientId: id, kind });
-          if (returnTo) params.set("returnTo", returnTo);
-          router.replace(`/pagamentos/novo?${params.toString()}`);
-        }}
-      />
+      {clientLocked && client ? (
+        <ClientSummaryCard client={client} address={collectionAddress} />
+      ) : (
+        <ClientSelect
+          clients={clients}
+          value={clientId}
+          address={collectionAddress}
+          onChange={(id) => {
+            // `pick` keeps the selector when the client was chosen on this page.
+            const params = new URLSearchParams({ clientId: id, kind, pick: "1" });
+            if (returnTo) params.set("returnTo", returnTo);
+            router.replace(`/pagamentos/novo?${params.toString()}`);
+          }}
+        />
+      )}
 
       {clientId ? (
         <>

@@ -26,6 +26,56 @@ function addressLine(c: RichClient) {
   return parts.length ? parts.join(", ") : "No address on file";
 }
 
+/** The chosen client: name, address and contacts. Without `onChangeClient` the client is fixed. */
+export function ClientSummaryCard({
+  client,
+  address,
+  onChangeClient,
+}: {
+  client: RichClient;
+  address?: string;
+  onChangeClient?: () => void;
+}) {
+  return (
+    <div className="rounded-xl border border-[#d5dde1] bg-white px-4 py-3.5">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[15px] font-bold text-[#042b3c]">
+          {fullName(client)}{" "}
+          <span aria-hidden className="ml-1 inline-block h-2 w-2 rounded-full bg-[#4a90d9]" />
+        </p>
+        {onChangeClient ? (
+          <button
+            type="button"
+            aria-label="Change client"
+            onClick={onChangeClient}
+            className="px-1 text-lg font-bold leading-none text-[#042b3c]"
+          >
+            …
+          </button>
+        ) : null}
+      </div>
+      <p className="mt-1.5 text-[14px] leading-5 text-[#1f2a30]">
+        {address ? (
+          address
+        ) : (
+          <>
+            {client.address_line ? (
+              <>
+                {client.address_line}
+                <br />
+              </>
+            ) : null}
+            {[client.city, client.country, client.postcode].filter(Boolean).join(", ") ||
+              (client.address_line ? null : "No address on file")}
+          </>
+        )}
+      </p>
+      <p className="mt-1.5 text-[14px] font-semibold text-[#2e7d1b]">{client.phone || "No phone"}</p>
+      <p className="text-[14px] font-semibold text-[#2e7d1b] underline underline-offset-2">{client.email}</p>
+    </div>
+  );
+}
+
 export function ClientSelect({
   clients,
   value,
@@ -33,6 +83,7 @@ export function ClientSelect({
   leadSources = [],
   error,
   disabled,
+  address,
 }: {
   clients: RichClient[];
   value: string;
@@ -40,6 +91,8 @@ export function ClientSelect({
   leadSources?: { id: string; name: string }[];
   error?: string;
   disabled?: boolean;
+  /** Shown on the selected client's card instead of the address on the client record. */
+  address?: string;
 }) {
   const [list, setList] = useState<RichClient[]>(clients);
   const [open, setOpen] = useState(false);
@@ -173,45 +226,16 @@ export function ClientSelect({
       ) : null}
 
       {selected ? (
-        <div className="mt-3 rounded-xl border border-[#d5dde1] bg-white px-4 py-3.5">
-          <div className="flex items-start justify-between gap-2">
-            <p className="text-[15px] font-bold text-[#042b3c]">
-              {fullName(selected)}{" "}
-              <span
-                aria-hidden
-                className="ml-1 inline-block h-2 w-2 rounded-full bg-[#4a90d9]"
-              />
-            </p>
-            <button
-              type="button"
-              aria-label="Change client"
-              onClick={() => {
-                onChange("");
-                setQuery("");
-                setOpen(true);
-              }}
-              className="px-1 text-lg font-bold leading-none text-[#042b3c]"
-            >
-              …
-            </button>
-          </div>
-          <p className="mt-1.5 text-[14px] leading-5 text-[#1f2a30]">
-            {selected.address_line ? (
-              <>
-                {selected.address_line}
-                <br />
-              </>
-            ) : null}
-            {[selected.city, selected.country, selected.postcode]
-              .filter(Boolean)
-              .join(", ") || "No address on file"}
-          </p>
-          <p className="mt-1.5 text-[14px] font-semibold text-[#2e7d1b]">
-            {selected.phone || "No phone"}
-          </p>
-          <p className="text-[14px] font-semibold text-[#2e7d1b] underline underline-offset-2">
-            {selected.email}
-          </p>
+        <div className="mt-3">
+          <ClientSummaryCard
+            client={selected}
+            address={address}
+            onChangeClient={() => {
+              onChange("");
+              setQuery("");
+              setOpen(true);
+            }}
+          />
         </div>
       ) : null}
 

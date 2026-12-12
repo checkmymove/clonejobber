@@ -26,7 +26,7 @@ export function MediaSidebar({
 
   return (
     <aside
-      className={`h-fit shrink-0 rounded-2xl border border-[#d5dde1] bg-white xl:sticky xl:top-[88px] ${
+      className={`h-fit shrink-0 rounded-2xl border border-[#d5dde1] bg-white xl:sticky xl:top-[calc(var(--shell-top,76px)+12px)] ${
         open ? "w-full p-4 lg:w-[300px]" : "w-12 p-1.5"
       }`}
     >

@@ -185,7 +185,7 @@ export function AppShell({
   // When the bell opened: items newer than the previous visit keep their dot until it closes.
   const [openedSeenAt, setOpenedSeenAt] = useState(0);
   const [now, setNow] = useState(0);
-  // Detail pages (request, quote, job) put their title and buttons in the top bar.
+  // Detail pages (request, quote, job, invoice) put their title and buttons in the top bar.
   const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
   // Height of the sticky top bar (taller with a page header in it), as --shell-top, so
   // sticky titles inside the page sit right under it.
@@ -486,7 +486,7 @@ export function AppShell({
               </div>
             </div>
           </div>
-          {/* Second row of the bar: title and buttons of a detail page (request, quote, job). */}
+          {/* Second row of the bar: title and buttons of a detail page (request, quote, job, invoice). */}
           <div
             ref={setHeaderSlot}
             className={hasPageHeader ? "border-b border-slate-200/80 px-4 pb-3 lg:px-6" : "hidden"}
