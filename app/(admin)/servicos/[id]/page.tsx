@@ -41,6 +41,7 @@ import { Card, buttonOutline } from "@/components/ui";
 import { ShellPageHeader } from "@/components/layout/shell-header";
 import { LabourCard } from "@/components/team/labour-card";
 import { JobExpensesCard } from "@/components/jobs/job-expenses-card";
+import { JobProfitCard } from "@/components/jobs/job-profit-card";
 import { listJobExpenses } from "@/lib/expenses/queries";
 import { JobScheduleCard } from "@/components/jobs/job-schedule-card";
 import { parseMoveClock } from "@/lib/funnel/engine";
@@ -229,6 +230,14 @@ export default async function ServicoDetailPage({ params }: { params: Promise<{ 
         />
 
         <JobExpensesCard jobId={j.id} expenses={expenses} today={today} />
+
+        <JobProfitCard
+          total={j.total}
+          tax={j.tax}
+          labour={labour.price}
+          expenses={(expenses ?? []).reduce((sum, e) => sum + e.amount, 0)}
+          running={labour.entries.some((e) => !e.ended_at)}
+        />
 
         <Card className="h-fit p-5 xl:col-span-2">
           <CardTitle

@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Timer, Trash2 } from "lucide-react";
 import { CardIcon } from "@/components/card-icon";
+import { ClickableRow } from "@/components/clickable-row";
 import { Card } from "@/components/ui";
 import { CardTitle } from "@/components/funnel/document-cards";
+import { LabourEntryDialog } from "@/components/team/labour-entry-dialog";
 import { Avatar, LiveClock, TimeEntryForm } from "@/components/team/team-ui";
 import { formatDateNumericLondon, formatGBP } from "@/lib/format";
-import { deleteTimeEntryAction, updateTimeEntryDurationAction } from "@/lib/team/actions";
+import { deleteTimeEntryAction } from "@/lib/team/actions";
 import type { JobLabour } from "@/lib/team/queries";
-import { formatHoursMinutes, roundDownToHour } from "@/lib/team/time";
+import { formatHoursMinutes } from "@/lib/team/time";
 
 const clock = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/London",
@@ -31,7 +32,7 @@ export function LabourCard({
 }: {
   jobId: string;
   labour: JobLabour;
-  team: { id: string; name: string }[];
+  team: { id: string; name: string; hourly_rate?: number }[];
   visits: { id: string; label: string }[];
   today: string;
   serverNow: string;
@@ -39,6 +40,8 @@ export function LabourCard({
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const editingEntry = labour.entries.find((e) => e.id === editing);
   const running = labour.entries.filter((e) => !e.ended_at).length;
 
   const remove = async (id: string) => {
@@ -126,8 +129,12 @@ export function LabourCard({
             </thead>
             <tbody>
               {labour.entries.map((e) => (
-                <tr key={e.id} className="border-b border-line align-top last:border-0">
-                  <td className="py-3 pr-4 font-semibold text-ink">{e.member_name}</td>
+                <ClickableRow key={e.id} onOpen={() => setEditing(e.id)} className="align-top">
+                  <td className="py-3 pr-4 font-semibold text-ink">
+                    <button type="button" onClick={() => setEditing(e.id)} title="Edit time entry" className="text-left">
+                      {e.member_name}
+                    </button>
+                  </td>
                   <td data-label="Date" className="py-3 pr-4 whitespace-nowrap text-ink-soft">
                     {formatDateNumericLondon(e.started_at)}
                   </td>
@@ -136,11 +143,9 @@ export function LabourCard({
                   </td>
                   <td data-label="Duration" className="py-3 pr-4 text-right font-semibold text-ink">
                     {e.ended_at ? (
-                      <DurationEditor entryId={e.id} seconds={e.seconds} />
+                      formatHoursMinutes(e.seconds)
                     ) : (
-                      <span title="Clock out before editing">
-                        <LiveClock seconds={e.seconds} runningSince={e.started_at} serverNow={serverNow} />
-                      </span>
+                      <LiveClock seconds={e.seconds} runningSince={e.started_at} serverNow={serverNow} />
                     )}
                   </td>
                   <td
@@ -161,167 +166,15 @@ export function LabourCard({
                       <Trash2 size={14} />
                     </button>
                   </td>
-                </tr>
+                </ClickableRow>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {editingEntry ? (
+        <LabourEntryDialog key={editingEntry.id} entry={editingEntry} team={team} onClose={() => setEditing(null)} />
+      ) : null}
     </Card>
-  );
-}
-
-/** Click the duration to trim it (admin only: the crew has no login). Enter saves, Esc cancels. */
-function DurationEditor({ entryId, seconds }: { entryId: string; seconds: number }) {
-  const router = useRouter();
-  const total = Math.max(0, Math.round(seconds / 60));
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
-  const open = pos !== null;
-  const setOpen = (value: boolean) => {
-    const rect = buttonRef.current?.getBoundingClientRect();
-    setPos(value && rect ? { top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) } : null);
-  };
-  const [hours, setHours] = useState(String(Math.floor(total / 60)));
-  const [minutes, setMinutes] = useState(String(total % 60));
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const hoursRef = useRef<HTMLInputElement>(null);
-
-  const reset = () => {
-    setHours(String(Math.floor(total / 60)));
-    setMinutes(String(total % 60));
-    setError(null);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    hoursRef.current?.select();
-    const outside = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (!boxRef.current?.contains(target) && !buttonRef.current?.contains(target)) setPos(null);
-    };
-    const close = (event: Event) => {
-      if (event.target instanceof Node && boxRef.current?.contains(event.target)) return;
-      setPos(null);
-    };
-    document.addEventListener("mousedown", outside);
-    window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
-    return () => {
-      document.removeEventListener("mousedown", outside);
-      window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
-    };
-  }, [open]);
-
-  const save = async () => {
-    setPending(true);
-    setError(null);
-    const result = await updateTimeEntryDurationAction(entryId, hours, minutes);
-    setPending(false);
-    if (!result.ok) {
-      setError(result.message ?? "Could not save.");
-      return;
-    }
-    setOpen(false);
-    router.refresh();
-  };
-
-  const roundDown = () => {
-    const current = (Number(hours) || 0) * 60 + (Number(minutes) || 0);
-    const next = roundDownToHour(current);
-    setHours(String(Math.floor(next / 60)));
-    setMinutes(String(next % 60));
-  };
-
-  const numberField =
-    "h-9 w-14 rounded-lg border border-line bg-white px-2 text-right text-sm text-ink outline-none focus:border-accent";
-
-  return (
-    <>
-      <button
-        ref={buttonRef}
-        type="button"
-        onClick={() => {
-          reset();
-          setOpen(!open);
-        }}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title="Edit duration"
-        className="rounded-md px-1 font-semibold text-ink underline decoration-dotted underline-offset-4 hover:bg-cream"
-      >
-        {formatHoursMinutes(seconds)}
-      </button>
-      {pos
-        ? createPortal(
-        <div
-          ref={boxRef}
-          role="dialog"
-          aria-label="Edit duration"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              setOpen(false);
-            } else if (event.key === "Enter") {
-              event.preventDefault();
-              if (!pending) void save();
-            }
-          }}
-          style={{ top: pos.top, right: pos.right }}
-          className="fixed z-[70] w-64 rounded-xl border border-line bg-white p-3 text-left text-sm font-normal shadow-xl"
-        >
-          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-soft">Duration</p>
-          <div className="flex items-center gap-1.5 text-sm text-ink">
-            <input
-              ref={hoursRef}
-              aria-label="Hours"
-              inputMode="numeric"
-              className={numberField}
-              value={hours}
-              onChange={(e) => setHours(e.target.value.replace(/\D/g, ""))}
-            />
-            h
-            <input
-              aria-label="Minutes"
-              inputMode="numeric"
-              className={numberField}
-              value={minutes}
-              onChange={(e) => setMinutes(e.target.value.replace(/\D/g, ""))}
-            />
-            m
-          </div>
-          <button
-            type="button"
-            onClick={roundDown}
-            className="mt-2 text-xs font-bold text-accent hover:underline"
-          >
-            Round down to full hours
-          </button>
-          {error ? <p className="mt-2 text-xs font-semibold text-rose-700">{error}</p> : null}
-          <div className="mt-3 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="h-8 rounded-lg border border-line px-3 text-xs font-bold text-ink hover:bg-cream"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={save}
-              disabled={pending}
-              className="h-8 rounded-lg bg-accent px-3 text-xs font-bold text-white disabled:opacity-60"
-            >
-              {pending ? "Saving…" : "Save"}
-            </button>
-          </div>
-        </div>,
-            document.body,
-          )
-        : null}
-    </>
   );
 }

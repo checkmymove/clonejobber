@@ -97,6 +97,20 @@ try {
     check("manual entries are stored in London time", manual.started_at.toISOString() === "2026-10-20T08:00:00.000Z");
     check("duration is kept", (manual.ended_at - manual.started_at) / 60000 === 150);
 
+    // Labour pop-up, as updateTimeEntryAction writes it: a duration moves the end, null keeps the clock running.
+    const retime = (db, memberId, date, start, mins) => db`
+      update time_entries t
+      set started_at = s.at, ended_at = s.at + make_interval(mins => ${mins}::int), updated_at = now()
+      from (select (${date}::date + ${start}::time) at time zone 'Europe/London' as at) s
+      where t.job_id = ${job.id} and t.member_id = ${memberId} and (${mins}::int is not null or s.at <= now())
+      returning t.started_at, t.ended_at`;
+    const [late] = await retime(tx, jailton.id, "2026-10-21", "22:30", 150);
+    check("an edited entry can end the next day", late.ended_at.toISOString() === "2026-10-22T00:00:00.000Z");
+    const [stillRunning] = await retime(tx, everaldo.id, "2026-10-21", "09:00", null);
+    check("editing the start keeps the clock running", stillRunning.ended_at === null);
+    check("a running clock can't start in the future", (await retime(tx, everaldo.id, "2099-01-01", "09:00", null)).length === 0);
+    await tx`update time_entries set started_at = now() - interval '30 minutes' where member_id = ${everaldo.id} and ended_at is null`;
+
     await tx`update time_entries set ended_at = now() where member_id = ${everaldo.id} and ended_at is null`;
     const [{ minutes }] = await tx`
       select round(sum(extract(epoch from (ended_at - started_at))) / 60)::int as minutes

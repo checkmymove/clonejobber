@@ -157,6 +157,27 @@ export function parseManualEntry(
   return { ok: true, date: input.date, start: startClock, minutes };
 }
 
+export type EntryTimingInput = {
+  date: string;
+  start: string;
+  hours: string;
+  minutes: string;
+  /** The entry's clock keeps running: only its start changes. */
+  keepRunning: boolean;
+};
+
+/** Edited times of an existing entry: London start plus a duration (null while it keeps running). */
+export function parseEntryTiming(
+  input: EntryTimingInput,
+): { ok: true; date: string; start: string; minutes: number | null } | { ok: false; message: string } {
+  if (!isIsoDate(input.date)) return { ok: false, message: "Choose a valid date." };
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.start)) return { ok: false, message: "Enter a start time." };
+  if (input.keepRunning) return { ok: true, date: input.date, start: input.start, minutes: null };
+  const duration = parseDuration(input.hours, input.minutes);
+  if (duration.ok === false) return duration;
+  return { ok: true, date: input.date, start: input.start, minutes: duration.minutes };
+}
+
 /** Initials for an avatar: "Fabiano da Silva Ribeiro" → "FR". */
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter((p) => /^[A-Za-zÀ-ÿ]/.test(p) && p.length > 2);

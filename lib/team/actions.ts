@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth/session";
 import { getCompanyId } from "@/lib/company";
 import { sql } from "@/lib/db";
-import { parseDuration, parseManualEntry, type ManualEntryInput } from "./time";
+import { parseEntryTiming, parseManualEntry, type EntryTimingInput, type ManualEntryInput } from "./time";
 import { parseHourlyRate, validateMember, type MemberInput } from "./member";
 
 type Db = any;
@@ -144,31 +144,63 @@ export async function addTimeEntryAction(
 }
 
 /**
- * Admin trims a finished entry, e.g. 7h05 → 7h00: the start stays and the end moves.
- * Totals per visit, job and dashboard are derived from start and end, so they follow.
+ * Admin corrects an entry from the job's Labour list: who, when, how long and at what rate.
+ * `timing` and `hourlyRate` are null when they weren't touched. Totals per visit, job and
+ * dashboard are derived from the entry, so they follow.
  */
-export async function updateTimeEntryDurationAction(
+export async function updateTimeEntryAction(
   entryId: string,
-  hours: string,
-  minutes: string,
+  input: { memberId: string; timing: EntryTimingInput | null; hourlyRate: string | null },
 ): Promise<TeamActionResult> {
   const companyId = await companyOrFail();
   if (!companyId) return { ok: false, message: "Company not found." };
-  const parsed = parseDuration(hours, minutes);
-  if (!parsed.ok) return parsed;
-  const current = await sql<{ ended_at: string | null }[]>`
-    select ended_at from time_entries where id = ${entryId} and company_id = ${companyId}
-  `;
-  if (!current[0]) return { ok: false, message: "Entry not found." };
-  if (!current[0].ended_at) return { ok: false, message: "Clock out before editing a running entry." };
-  const rows = await sql<{ job_id: string | null }[]>`
-    update time_entries
-    set ended_at = started_at + make_interval(mins => ${parsed.minutes}::int), updated_at = now()
-    where id = ${entryId} and company_id = ${companyId} and ended_at is not null
-    returning job_id
-  `;
-  if (!rows[0]) return { ok: false, message: "Entry not found." };
-  refresh(rows[0].job_id);
+  const timing = input.timing ? parseEntryTiming(input.timing) : null;
+  if (timing && !timing.ok) return timing;
+  const rate = input.hourlyRate === null ? null : parseHourlyRate(input.hourlyRate);
+  if (rate && !rate.ok) return rate;
+  if (!(await memberExists(companyId, input.memberId))) return { ok: false, message: "Choose a team member." };
+
+  let jobId: string | null = null;
+  try {
+    const result = await sql.begin(async (tx): Promise<TeamActionResult> => {
+      const current = await tx<{ job_id: string | null; ended_at: string | null }[]>`
+        select job_id, ended_at from time_entries
+        where id = ${entryId} and company_id = ${companyId} for update
+      `;
+      if (!current[0]) return { ok: false, message: "Entry not found." };
+      jobId = current[0].job_id;
+      if (timing) {
+        if (timing.minutes === null && current[0].ended_at) {
+          return { ok: false, message: "This clock was stopped meanwhile. Reload the page and try again." };
+        }
+        const moved = await tx`
+          update time_entries t
+          set started_at = s.at,
+              ended_at = s.at + make_interval(mins => ${timing.minutes}::int),
+              updated_at = now()
+          from (select (${timing.date}::date + ${timing.start}::time) at time zone 'Europe/London' as at) s
+          where t.id = ${entryId} and (${timing.minutes}::int is not null or s.at <= now())
+          returning t.id
+        `;
+        if (!moved[0]) return { ok: false, message: "A running clock can't start in the future." };
+      }
+      await tx`update time_entries set member_id = ${input.memberId}, updated_at = now() where id = ${entryId}`;
+      if (rate) {
+        // Blank = no rate of its own: the entry follows the person's current rate.
+        const value = input.hourlyRate?.trim() ? rate.rate : null;
+        await tx`update time_entries set hourly_rate = ${value} where id = ${entryId}`;
+      }
+      return { ok: true };
+    });
+    if (!result.ok) return result;
+  } catch (error) {
+    // time_entries_one_running_idx: one running clock per person.
+    if ((error as { code?: string })?.code === "23505") {
+      return { ok: false, message: "This person already has a clock running. Stop it first." };
+    }
+    throw error;
+  }
+  refresh(jobId);
   return { ok: true };
 }
 

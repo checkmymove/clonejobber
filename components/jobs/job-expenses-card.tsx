@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2, Wallet } from "lucide-react";
 import { CardIcon } from "@/components/card-icon";
+import { ClickableRow } from "@/components/clickable-row";
+import { ExpenseDialog } from "@/components/jobs/expense-dialog";
 import { Card } from "@/components/ui";
 import { CardTitle } from "@/components/funnel/document-cards";
 import { inlineField } from "@/components/inline-edit-card";
@@ -19,6 +21,7 @@ export type JobExpense = {
   description: string;
   vendor: string;
   amount: number;
+  payment_method: string;
 };
 
 // What a crew spends on a job comes first in the list.
@@ -40,6 +43,8 @@ export function JobExpensesCard({
 }) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const editingExpense = expenses?.find((e) => e.id === editing);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const blank = { spentOn: today, category: "materials", description: "", amount: "", paymentMethod: "card" };
@@ -192,8 +197,12 @@ export function JobExpensesCard({
                 </thead>
                 <tbody>
                   {expenses.map((e) => (
-                    <tr key={e.id} className="border-b border-line last:border-0">
-                      <td className="py-2.5 pr-4 text-ink-soft">{formatDateNumericLondon(e.spent_on)}</td>
+                    <ClickableRow key={e.id} onOpen={() => setEditing(e.id)}>
+                      <td className="py-2.5 pr-4 text-ink-soft">
+                        <button type="button" onClick={() => setEditing(e.id)} title="Edit expense">
+                          {formatDateNumericLondon(e.spent_on)}
+                        </button>
+                      </td>
                       <td className="py-2.5 pr-4 text-ink">{categoryLabel(e.category)}</td>
                       <td className="py-2.5 pr-4 text-ink">{e.description || e.vendor || "—"}</td>
                       <td className="py-2.5 pr-4 text-right font-semibold text-ink">{formatGBP(e.amount)}</td>
@@ -207,7 +216,7 @@ export function JobExpensesCard({
                           <Trash2 size={15} />
                         </button>
                       </td>
-                    </tr>
+                    </ClickableRow>
                   ))}
                 </tbody>
               </table>
@@ -215,6 +224,9 @@ export function JobExpensesCard({
           )}
         </>
       )}
+      {editingExpense ? (
+        <ExpenseDialog key={editingExpense.id} jobId={jobId} expense={editingExpense} onClose={() => setEditing(null)} />
+      ) : null}
     </Card>
   );
 }

@@ -55,11 +55,13 @@ export type TeamMember = {
   role?: TeamRole;
   email?: string;
   phone?: string;
+  /** Pounds per hour, current. */
+  hourly_rate?: number;
 };
 
 export async function listTeam(companySlug: string, includeInactive = false): Promise<TeamMember[]> {
   return sql<TeamMember[]>`
-    select m.id, m.name, m.active, m.role, m.email, m.phone
+    select m.id, m.name, m.active, m.role, m.email, m.phone, m.hourly_rate::float as hourly_rate
     from team_members m
     join companies co on co.id = m.company_id
     where co.slug = ${companySlug}

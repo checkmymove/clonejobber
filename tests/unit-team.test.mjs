@@ -10,6 +10,7 @@ import {
   formatHoursMinutes,
   initials,
   parseDuration,
+  parseEntryTiming,
   parseManualEntry,
   roundDownToHour,
   roundToHalfHour,
@@ -125,6 +126,25 @@ describe("manual time entry", () => {
     assert.equal(parseManualEntry({ ...base }).ok, false);
     assert.equal(parseManualEntry({ ...base, minutes: "75" }).ok, false);
     assert.equal(parseManualEntry({ ...base, hours: "1.5" }).ok, false);
+  });
+});
+
+describe("editing a time entry", () => {
+  const base = { date: "2026-12-12", start: "22:00", hours: "4", minutes: "30", keepRunning: false };
+
+  it("keeps the start and the duration, even past midnight", () => {
+    assert.deepEqual(parseEntryTiming(base), { ok: true, date: "2026-12-12", start: "22:00", minutes: 270 });
+  });
+
+  it("has no duration while the clock keeps running", () => {
+    assert.equal(parseEntryTiming({ ...base, hours: "", minutes: "", keepRunning: true }).minutes, null);
+  });
+
+  it("rejects bad input", () => {
+    assert.equal(parseEntryTiming({ ...base, date: "" }).ok, false);
+    assert.equal(parseEntryTiming({ ...base, start: "9:3" }).ok, false);
+    assert.equal(parseEntryTiming({ ...base, hours: "0", minutes: "0" }).ok, false);
+    assert.equal(parseEntryTiming({ ...base, start: "", keepRunning: true }).ok, false);
   });
 });
 
