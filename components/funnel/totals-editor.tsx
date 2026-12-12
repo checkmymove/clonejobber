@@ -83,6 +83,7 @@ export function TotalsEditor({
   onDiscount,
   tax,
   onTax,
+  showTax = true,
   deposit,
   onDeposit,
   depositFixed,
@@ -97,6 +98,8 @@ export function TotalsEditor({
   onDiscount: (value: string) => void;
   tax: string;
   onTax: (value: string) => void;
+  /** False leaves the tax row out. Only for documents without tax: it still counts in the total. */
+  showTax?: boolean;
   /** Editable required deposit (quote). Leave out to hide the row. */
   deposit?: string;
   onDeposit?: (value: string) => void;
@@ -198,24 +201,26 @@ export function TotalsEditor({
           <p className="-mt-2 text-right text-xs text-[#8aa0a8]">-{formatPounds(discountAmount)}</p>
         ) : null}
 
-        <Row
-          label={taxLabel}
-          addLabel={`Add ${taxLabel}`}
-          open={taxOpen}
-          onToggle={() => setTaxOpen((v) => !v)}
-          closedValue={pounds(tax) ? formatPounds(pounds(tax)) : null}
-        >
-          <input
-            aria-label="Tax"
-            inputMode="decimal"
-            value={tax}
-            onChange={(e) => onTax(e.target.value)}
-            onBlur={(e) => onTax(padMoney(e.target.value))}
-            placeholder="£0.00"
-            className={input}
-          />
-          <Clear label={taxLabel} onClick={() => onTax("")} />
-        </Row>
+        {showTax ? (
+          <Row
+            label={taxLabel}
+            addLabel={`Add ${taxLabel}`}
+            open={taxOpen}
+            onToggle={() => setTaxOpen((v) => !v)}
+            closedValue={pounds(tax) ? formatPounds(pounds(tax)) : null}
+          >
+            <input
+              aria-label="Tax"
+              inputMode="decimal"
+              value={tax}
+              onChange={(e) => onTax(e.target.value)}
+              onBlur={(e) => onTax(padMoney(e.target.value))}
+              placeholder="£0.00"
+              className={input}
+            />
+            <Clear label={taxLabel} onClick={() => onTax("")} />
+          </Row>
+        ) : null}
 
         <div className="flex items-center justify-between border-t border-[#d5dde1] pt-3 text-[15px] font-bold text-[#042b3c]">
           <span>{totalLabel}</span>

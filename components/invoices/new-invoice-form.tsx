@@ -387,6 +387,8 @@ export function NewInvoiceForm({
             tax={tax}
             onTax={setTax}
             taxLabel="VAT"
+            // No VAT on invoices; the row only shows when the job already carried an amount.
+            showTax={Number(initialTax) > 0}
             className="max-w-none"
           >
             {balancePaid ? (
