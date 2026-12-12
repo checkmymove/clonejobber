@@ -421,6 +421,8 @@ export function NewJobForm({
             tax={tax}
             onTax={setTax}
             taxLabel="VAT"
+            // No VAT on jobs; the row only shows when the quote or job already carries an amount.
+            showTax={Number(initialTax) > 0}
             totalLabel="Total price"
             depositFixed={initialDeposit}
           />

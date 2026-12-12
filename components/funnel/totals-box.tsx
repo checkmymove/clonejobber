@@ -33,6 +33,7 @@ export function TotalsBox({
   deposits,
   onCommit,
   taxLabel = "Tax",
+  showTax = true,
   readOnly = false,
   after,
 }: {
@@ -47,6 +48,8 @@ export function TotalsBox({
   deposits?: TotalsDeposits | null;
   onCommit?: (patch: TotalsPatch) => Promise<{ ok: boolean; message?: string }> | { ok: boolean; message?: string };
   taxLabel?: string;
+  /** False leaves the tax row out. Only for documents without tax: it still counts in the total. */
+  showTax?: boolean;
 }) {
   const [editing, setEditing] = useState<TotalsField | null>(null);
   const [draft, setDraft] = useState("");
@@ -190,7 +193,7 @@ export function TotalsBox({
         <span className="font-semibold text-ink">{formatGBP(subtotal)}</span>
       </div>
       {row("discount", "Discount", discount ? `-${formatGBP(discount)}` : formatGBP(0))}
-      {row("tax", taxLabel, formatGBP(tax))}
+      {showTax ? row("tax", taxLabel, formatGBP(tax)) : null}
       {row("total", "Total", formatGBP(total), { strong: true })}
       {deposits ? (
         <>

@@ -116,6 +116,7 @@ export function LineItemsInlineCard({
     start();
   };
 
+  // No VAT on jobs and invoices: its row only shows on one that already carries an amount.
   return (
     <InlineEditCard
       className="h-fit p-5 xl:col-span-2"
@@ -150,6 +151,7 @@ export function LineItemsInlineCard({
                 discount={adjust.discount}
                 tax={adjust.tax}
                 taxLabel="Tax (VAT)"
+                showTax={adjust.tax > 0}
                 deposits={adjust.deposits}
                 after={adjust.invoice ? <InvoiceRows extra={adjust.invoice} balance={adjust.invoice.balance} /> : null}
               />
@@ -169,6 +171,7 @@ export function LineItemsInlineCard({
             discount={adjustDraft.discount}
             tax={adjustDraft.tax}
             taxLabel="Tax (VAT)"
+            showTax={adjust.tax > 0}
             deposits={adjust.deposits ? { ...adjust.deposits, required: adjustDraft.deposit } : null}
             onCommit={(patch) => {
               setAdjustDraft({ ...adjustDraft, ...patch });
