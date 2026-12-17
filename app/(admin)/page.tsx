@@ -1,10 +1,13 @@
 import { getDashboard, getPerformance, type StatusTally } from "@/lib/funnel/dashboard";
 import { isPerformancePeriod } from "@/lib/funnel/periods";
 import { requireAdmin } from "@/lib/auth/session";
-import { COMPANY_SLUG } from "@/lib/company";
+import { COMPANY_SLUG, getCompanyId } from "@/lib/company";
 import { formatGBPShort, greetingLondon, todayLondonInput } from "@/lib/format";
 import { formatClock12, isIsoDate } from "@/lib/schedule/dates";
 import { getShellProfile } from "@/lib/shell";
+import { getAccountTotals, rangeBounds, type AccountTotal } from "@/lib/payments/queries";
+import { previousBounds } from "@/lib/finance/ranges";
+import { accountLabel } from "@/lib/payments/constants";
 import { getTodaysAppointments, getWeeklyTimesheets } from "@/lib/team/queries";
 import { TodaysAppointments } from "@/components/dashboard/todays-appointments";
 import { BusinessPerformance } from "@/components/dashboard/business-performance";
@@ -30,12 +33,17 @@ export default async function DashboardPage({
   const period = isPerformancePeriod(sp.period) ? sp.period : "week";
   const user = await requireAdmin();
 
-  const [d, ops, perf, week, profile] = await Promise.all([
+  // Finance box: money into the bank accounts over the past 30 days, as Finance › Payments shows it.
+  const bankBounds = rangeBounds("30d")!;
+  const [d, ops, perf, week, profile, banks] = await Promise.all([
     getDashboard(COMPANY_SLUG),
     getTodaysAppointments(COMPANY_SLUG, day),
     getPerformance(COMPANY_SLUG, period),
     getWeeklyTimesheets(COMPANY_SLUG, day),
     getShellProfile(COMPANY_SLUG, user.email ?? ""),
+    getCompanyId().then((id): Promise<AccountTotal[]> =>
+      id ? getAccountTotals(id, "bank_transfer", bankBounds, previousBounds(bankBounds)) : Promise.resolve([]),
+    ),
   ]);
 
   const sum = (rows: StatusTally, ...statuses: string[]) => statuses.reduce((s, k) => s + (rows[k]?.total ?? 0), 0);
@@ -109,6 +117,22 @@ export default async function DashboardPage({
           tone: "danger",
         },
       ],
+    },
+    {
+      key: "finance",
+      label: "Finance",
+      count: banks.reduce((n, b) => n + b.count, 0),
+      headline: formatGBPShort(banks.reduce((n, b) => n + b.amount, 0)),
+      status: "Received, last 30 days",
+      href: "/pagamentos?method=bank_transfer&range=30d",
+      lines: banks
+        .filter((b) => b.account_id)
+        .map((b) => ({
+          text: accountLabel(b),
+          count: b.count,
+          amount: formatGBPShort(b.amount),
+          href: `/pagamentos?method=account:${b.account_id}&range=30d`,
+        })),
     },
   ];
 
