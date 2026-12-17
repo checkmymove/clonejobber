@@ -7,7 +7,7 @@
 import { parseGbpToPence } from "../funnel/money";
 import { isUuid } from "../funnel/validation";
 import { settleInvoice } from "../invoices/status";
-import { isPaymentMethod, paymentDetailsText } from "./constants";
+import { accountError, isAccountMethod, isPaymentMethod, paymentDetailsText } from "./constants";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -23,6 +23,8 @@ export type PaymentInput = {
   clientId: string;
   kind: "payment" | "deposit";
   method: string;
+  /** Bank account or card terminal the money went to (bank transfer and card only). */
+  accountId?: string | null;
   /** YYYY-MM-DD */
   paidOn: string;
   reference: string;
@@ -47,6 +49,10 @@ export function validatePaymentInput(input: PaymentInput): {
   if (!isUuid(input.clientId)) errors.clientId = "Select a client";
   if (input.kind !== "payment" && input.kind !== "deposit") errors.kind = "Invalid payment type";
   if (!isPaymentMethod(input.method)) errors.method = "Choose a payment method";
+  if (input.accountId && !isUuid(input.accountId)) errors.accountId = "Choose an account from the list";
+  else if (input.accountId && !isAccountMethod(input.method)) {
+    errors.accountId = "Only bank transfer and card payments have an account";
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.paidOn) || Number.isNaN(Date.parse(input.paidOn))) {
     errors.paidOn = "Invalid transaction date";
   }
@@ -134,6 +140,33 @@ async function openBalance(db: Db, invoiceId: string, exceptPaymentId?: string):
   return Math.max(0, Number(rows[0]?.open ?? 0));
 }
 
+/**
+ * The account a payment by `method` goes to, checked against the company: an active account
+ * of that method, or the payment's current one (it may have been archived since). Required
+ * for bank transfer and card while the company has accounts for the method.
+ */
+export async function resolveAccount(
+  db: Db,
+  companyId: string,
+  method: string,
+  accountId: string | null | undefined,
+  currentAccountId: string | null = null,
+): Promise<{ accountId: string | null; error: string | null }> {
+  const id = accountId || null;
+  if (!isAccountMethod(method)) return { accountId: null, error: accountError(method, id, 0) };
+  const rows = await db`
+    select id, active from payment_accounts
+    where company_id = ${companyId} and method = ${method}
+      and (active or id = ${currentAccountId}::uuid)
+  `;
+  const error = accountError(method, id, rows.filter((r: { active: boolean }) => r.active).length);
+  if (error) return { accountId: null, error };
+  if (id && !rows.some((r: { id: string }) => r.id === id)) {
+    return { accountId: null, error: "That account is not one of this method's accounts." };
+  }
+  return { accountId: id, error: null };
+}
+
 export async function recordPayment(
   db: Db,
   companyId: string,
@@ -146,6 +179,9 @@ export async function recordPayment(
     select id from clients where id = ${input.clientId} and company_id = ${companyId}
   `;
   if (!client[0]) return { ok: false, errors: { clientId: "Client not found" } };
+
+  const account = await resolveAccount(db, companyId, input.method, input.accountId);
+  if (account.error) return { ok: false, message: account.error, errors: { accountId: account.error } };
 
   const labels: string[] = [];
   let quoteId: string | null = null;
@@ -179,9 +215,9 @@ export async function recordPayment(
   const details = input.details.trim() || paymentDetailsText(labels);
   const rows = await db`
     insert into payments
-      (company_id, client_id, kind, method, amount, paid_on, reference, details, quote_id)
+      (company_id, client_id, kind, method, account_id, amount, paid_on, reference, details, quote_id)
     values
-      (${companyId}, ${input.clientId}, ${input.kind}, ${input.method}, ${parsed.amount},
+      (${companyId}, ${input.clientId}, ${input.kind}, ${input.method}, ${account.accountId}, ${parsed.amount},
        ${input.paidOn}, ${input.reference.trim()}, ${details}, ${quoteId})
     returning id
   `;
@@ -333,15 +369,23 @@ export async function updatePaymentDetails(
   db: Db,
   companyId: string,
   paymentId: string,
-  input: { method: string; paidOn: string; reference: string; details: string },
+  input: { method: string; accountId?: string | null; paidOn: string; reference: string; details: string },
 ): Promise<PaymentResult> {
   const errors: Record<string, string> = {};
   if (!isPaymentMethod(input.method)) errors.method = "Choose a payment method";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.paidOn)) errors.paidOn = "Invalid transaction date";
+  if (input.accountId && !isUuid(input.accountId)) errors.accountId = "Choose an account from the list";
   if (Object.keys(errors).length) return { ok: false, errors };
+  const current = await db`
+    select account_id from payments where id = ${paymentId} and company_id = ${companyId}
+  `;
+  if (!current[0]) return { ok: false, message: "Payment not found" };
+  const account = await resolveAccount(db, companyId, input.method, input.accountId, current[0].account_id);
+  if (account.error) return { ok: false, message: account.error, errors: { accountId: account.error } };
   const rows = await db`
     update payments set
       method = ${input.method},
+      account_id = ${account.accountId},
       paid_on = ${input.paidOn},
       reference = ${input.reference.trim()},
       details = ${input.details.trim()},

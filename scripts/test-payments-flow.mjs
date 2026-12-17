@@ -15,7 +15,7 @@ import {
   persistQuote,
   updateJobDocument,
 } from "../.testbuild/funnel/engine.js";
-import { deletePayment, recordPayment } from "../.testbuild/payments/engine.js";
+import { deletePayment, recordPayment, updatePaymentDetails } from "../.testbuild/payments/engine.js";
 import {
   closeInvoiceWithoutPayment,
   markInvoiceBadDebt,
@@ -60,6 +60,13 @@ try {
       insert into clients (company_id, first_name, last_name, email, phone)
       values (${company.id}, 'Payments', 'Test', 'payments.test@example.co.uk', '+44 7700 000088')
       returning id`;
+    // Finance › Payment methods: a bank account and a card account of the company.
+    const [bank] = await tx`
+      insert into payment_accounts (company_id, method, name, sort)
+      values (${company.id}, 'bank_transfer', 'Integration Test Bank', 99) returning id`;
+    const [cardAccount] = await tx`
+      insert into payment_accounts (company_id, method, name, provider, sort)
+      values (${company.id}, 'card', 'Integration Test Card', 'Teya', 99) returning id`;
 
     const quote = await persistQuote(tx, company.id, {
       clientId: client.id,
@@ -78,6 +85,7 @@ try {
       clientId: client.id,
       kind: "deposit",
       method: "bank_transfer",
+      accountId: bank.id,
       paidOn: "2026-10-14",
       reference: "DEP-1",
       details: "",
@@ -86,8 +94,40 @@ try {
       allocations: [],
     });
     check("deposit recorded on the quote", deposit.ok);
-    const [dep] = await tx`select kind, amount, details from payments where id = ${deposit.id}`;
+    const [dep] = await tx`select kind, amount, details, account_id from payments where id = ${deposit.id}`;
     check("deposit stored in pence with default details", dep.amount === 5000 && dep.details.startsWith("Payment applied to Quote"));
+    check("bank transfer keeps its bank account", dep.account_id === bank.id);
+
+    const depositBase = {
+      clientId: client.id, kind: "deposit", paidOn: "2026-10-14", reference: "", details: "",
+      quoteId: quote.id, amount: "1", allocations: [],
+    };
+    const noAccount = await recordPayment(tx, company.id, { ...depositBase, method: "bank_transfer" });
+    check("bank transfer without an account is refused while accounts exist", !noAccount.ok && noAccount.errors?.accountId);
+    const wrongMethod = await recordPayment(tx, company.id, { ...depositBase, method: "bank_transfer", accountId: cardAccount.id });
+    check("a card account cannot take a bank transfer", !wrongMethod.ok);
+    const cashWithAccount = await recordPayment(tx, company.id, { ...depositBase, method: "cash", accountId: bank.id });
+    check("cash names no account", !cashWithAccount.ok);
+    const stripe = await recordPayment(tx, company.id, { ...depositBase, method: "stripe" });
+    check("Stripe is a payment method", stripe.ok);
+    await deletePayment(tx, company.id, stripe.id);
+
+    await tx`update payment_accounts set active = false where id = ${bank.id}`;
+    const archivedNew = await recordPayment(tx, company.id, { ...depositBase, method: "bank_transfer", accountId: bank.id });
+    check("an archived account takes no new payment", !archivedNew.ok);
+    const keepArchived = await updatePaymentDetails(tx, company.id, deposit.id, {
+      method: "bank_transfer", accountId: bank.id, paidOn: "2026-10-14", reference: "DEP-1", details: dep.details,
+    });
+    check("a payment keeps its archived account when edited", keepArchived.ok);
+    await tx`update payment_accounts set active = true where id = ${bank.id}`;
+    const toCash = await updatePaymentDetails(tx, company.id, deposit.id, {
+      method: "cash", accountId: null, paidOn: "2026-10-14", reference: "DEP-1", details: dep.details,
+    });
+    const [depCash] = await tx`select method, account_id from payments where id = ${deposit.id}`;
+    check("changing to cash clears the account", toCash.ok && depCash.method === "cash" && depCash.account_id === null);
+    await updatePaymentDetails(tx, company.id, deposit.id, {
+      method: "bank_transfer", accountId: bank.id, paidOn: "2026-10-14", reference: "DEP-1", details: dep.details,
+    });
 
     await changeQuoteStatus(tx, quote.id, "sent");
     const approved = await changeQuoteStatus(tx, quote.id, "approved");
@@ -165,6 +205,7 @@ try {
       clientId: client.id,
       kind: "payment",
       method: "card",
+      accountId: cardAccount.id,
       paidOn: "2026-10-15",
       reference: "",
       details: "",
@@ -177,6 +218,7 @@ try {
       clientId: client.id,
       kind: "payment",
       method: "bank_transfer",
+      accountId: bank.id,
       paidOn: "2026-10-16",
       reference: "TRF",
       details: "",

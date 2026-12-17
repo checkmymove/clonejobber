@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { freeDepositsForInvoice } from "./engine";
 import { toDateInput, todayLondonInput } from "@/lib/format";
+import { rangeBounds as financeRangeBounds } from "@/lib/finance/ranges";
 
 export interface PaymentRow {
   id: string;
@@ -11,6 +12,9 @@ export interface PaymentRow {
   amount: number;
   paid_on: string;
   reference: string;
+  account_id: string | null;
+  /** Null when the payment names no account. */
+  account: { name: string; provider: string } | null;
   client_id: string;
   client_name: string;
   quote_id: string | null;
@@ -44,35 +48,33 @@ export type PaymentFilters = {
 };
 
 export function rangeBounds(range: string | undefined, today = todayLondonInput()): [string, string] | null {
-  const [y, m] = today.split("-").map(Number);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const lastDay = (yy: number, mm: number) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
-  switch (range) {
-    case "30d": {
-      const d = new Date(`${today}T12:00:00Z`);
-      d.setUTCDate(d.getUTCDate() - 29);
-      return [d.toISOString().slice(0, 10), today];
-    }
-    case "month":
-      return [`${y}-${pad(m)}-01`, `${y}-${pad(m)}-${pad(lastDay(y, m))}`];
-    case "last_month": {
-      const yy = m === 1 ? y - 1 : y;
-      const mm = m === 1 ? 12 : m - 1;
-      return [`${yy}-${pad(mm)}-01`, `${yy}-${pad(mm)}-${pad(lastDay(yy, mm))}`];
-    }
-    case "year":
-      return [`${y}-01-01`, `${y}-12-31`];
-    default:
-      return null;
+  return financeRangeBounds(range, today);
+}
+
+/**
+ * Method filter value: a method ("bank_transfer"), one account ("account:<id>") or the
+ * payments of an account method that name no account ("none:bank_transfer").
+ */
+function methodFilter(raw: string | undefined): { method: string; accountId: string; none: boolean } {
+  const value = raw ?? "";
+  if (value.startsWith("account:")) {
+    const id = value.slice(8);
+    return { method: "", accountId: /^[0-9a-f-]{36}$/i.test(id) ? id : "00000000-0000-0000-0000-000000000000", none: false };
   }
+  if (value.startsWith("none:")) return { method: value.slice(5), accountId: "", none: true };
+  return { method: value, accountId: "", none: false };
 }
 
 export async function listPayments(companyId: string, f: PaymentFilters = {}): Promise<PaymentRow[]> {
   const q = (f.q ?? "").trim();
   const like = `%${q}%`;
   const bounds = rangeBounds(f.range);
+  const m = methodFilter(f.method);
   const rows = await sql<PaymentRow[]>`
     select p.id, p.kind, p.method, p.status, p.amount, p.paid_on, p.reference,
+           p.account_id,
+           case when pa.id is null then null
+                else json_build_object('name', pa.name, 'provider', pa.provider) end as account,
            p.client_id, trim(c.first_name || ' ' || c.last_name) as client_name,
            p.quote_id, q.number as quote_number,
            coalesce((
@@ -83,8 +85,11 @@ export async function listPayments(companyId: string, f: PaymentFilters = {}): P
     from payments p
     join clients c on c.id = p.client_id
     left join quotes q on q.id = p.quote_id
+    left join payment_accounts pa on pa.id = p.account_id
     where p.company_id = ${companyId}
-      and (${f.method ?? ""} = '' or p.method = ${f.method ?? ""})
+      and (${m.method} = '' or p.method = ${m.method})
+      and (${m.accountId} = '' or p.account_id = ${m.accountId || null}::uuid)
+      and (not ${m.none} or p.account_id is null)
       and (${f.kind ?? ""} = '' or p.kind = ${f.kind ?? ""})
       and (${bounds === null} or p.paid_on between ${bounds?.[0] ?? null}::date and ${bounds?.[1] ?? null}::date)
       and (${q === ""}
@@ -92,6 +97,7 @@ export async function listPayments(companyId: string, f: PaymentFilters = {}): P
         or c.last_name ilike ${like}
         or p.reference ilike ${like}
         or p.details ilike ${like}
+        or pa.name ilike ${like}
         or q.number ilike ${like}
         or exists (select 1 from payment_allocations a join invoices i on i.id = a.invoice_id
                    where a.payment_id = p.id and i.number ilike ${like}))
@@ -104,6 +110,9 @@ export async function getPaymentDetail(id: string): Promise<PaymentDetail | null
   const rows = await sql<PaymentDetail[]>`
     select p.id, p.kind, p.method, p.status, p.amount, p.paid_on, p.reference, p.details,
            p.receipt_sent_at, p.created_at,
+           p.account_id,
+           case when pa.id is null then null
+                else json_build_object('name', pa.name, 'provider', pa.provider) end as account,
            p.client_id, trim(c.first_name || ' ' || c.last_name) as client_name,
            c.email as client_email, c.phone as client_phone,
            p.quote_id, q.number as quote_number,
@@ -111,6 +120,7 @@ export async function getPaymentDetail(id: string): Promise<PaymentDetail | null
     from payments p
     join clients c on c.id = p.client_id
     left join quotes q on q.id = p.quote_id
+    left join payment_accounts pa on pa.id = p.account_id
     where p.id = ${id}
     limit 1
   `;
@@ -338,4 +348,54 @@ export async function getCollectionAddress(
   return row.postcode && !squash(row.address).includes(squash(row.postcode))
     ? `${row.address}, ${row.postcode}`
     : row.address;
+}
+
+export interface AccountTotal {
+  /** Null for the payments of this method that name no account. */
+  account_id: string | null;
+  method: string;
+  name: string;
+  provider: string;
+  active: boolean;
+  amount: number;
+  count: number;
+  /** Same account, the period of the same length just before. */
+  previous: number;
+}
+
+/**
+ * Money in per account of a method between two days (both included): every active account,
+ * archived ones that took money in the period, and a "no account" line when some payments
+ * name none. Deposits count: they are money received.
+ */
+export async function getAccountTotals(
+  companyId: string,
+  method: "bank_transfer" | "card",
+  bounds: [string, string],
+  previous: [string, string],
+): Promise<AccountTotal[]> {
+  const rows = await sql<AccountTotal[]>`
+    with sums as (
+      select p.account_id,
+             coalesce(sum(p.amount) filter (where p.paid_on between ${bounds[0]}::date and ${bounds[1]}::date), 0)::int as amount,
+             (count(*) filter (where p.paid_on between ${bounds[0]}::date and ${bounds[1]}::date))::int as count,
+             coalesce(sum(p.amount) filter (where p.paid_on between ${previous[0]}::date and ${previous[1]}::date), 0)::int as previous
+      from payments p
+      where p.company_id = ${companyId} and p.method = ${method}
+        and p.paid_on between ${previous[0]}::date and ${bounds[1]}::date
+      group by p.account_id
+    )
+    select a.id as account_id, a.method, a.name, a.provider, a.active, a.sort,
+           coalesce(s.amount, 0) as amount, coalesce(s.count, 0) as count, coalesce(s.previous, 0) as previous
+    from payment_accounts a
+    left join sums s on s.account_id = a.id
+    where a.company_id = ${companyId} and a.method = ${method}
+      and (a.active or coalesce(s.count, 0) > 0)
+    union all
+    select null, ${method}, '', '', true, 2147483647, s.amount, s.count, s.previous
+    from sums s
+    where s.account_id is null and s.count > 0
+    order by active desc, sort, name
+  `;
+  return rows;
 }

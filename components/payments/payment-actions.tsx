@@ -10,7 +10,13 @@ import { CardTitle } from "@/components/funnel/document-cards";
 import { Card } from "@/components/ui";
 import { SendDialog, useSendDialog } from "@/components/funnel/send-dialog";
 import { removePayment, updatePayment } from "@/lib/payments/actions";
-import { PAYMENT_METHODS } from "@/lib/payments/constants";
+import {
+  PAYMENT_METHODS,
+  accountFieldLabel,
+  accountLabel,
+  isAccountMethod,
+  type PaymentAccount,
+} from "@/lib/payments/constants";
 
 export function PaymentHeaderActions({ paymentId }: { paymentId: string }) {
   const router = useRouter();
@@ -61,6 +67,8 @@ export function PaymentHeaderActions({ paymentId }: { paymentId: string }) {
 export function PaymentEditor({
   paymentId,
   method,
+  accountId,
+  accounts,
   paidOn,
   reference,
   details,
@@ -68,6 +76,9 @@ export function PaymentEditor({
 }: {
   paymentId: string;
   method: string;
+  accountId: string | null;
+  /** Every account of the company, archived ones included (the payment may use one). */
+  accounts: PaymentAccount[];
   paidOn: string;
   reference: string;
   details: string;
@@ -75,19 +86,35 @@ export function PaymentEditor({
 }) {
   const router = useRouter();
   const sender = useSendDialog();
-  const saved = { method, paidOn, reference, details };
+  const saved = { method, accountId: accountId ?? "", paidOn, reference, details };
   const [draft, setDraft] = useState(saved);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  useEffect(() => setDraft({ method, paidOn, reference, details }), [method, paidOn, reference, details]);
+  useEffect(
+    () => setDraft({ method, accountId: accountId ?? "", paidOn, reference, details }),
+    [method, accountId, paidOn, reference, details],
+  );
   const dirty =
-    draft.method !== method || draft.paidOn !== paidOn || draft.reference !== reference || draft.details !== details;
+    draft.method !== method ||
+    draft.accountId !== (accountId ?? "") ||
+    draft.paidOn !== paidOn ||
+    draft.reference !== reference ||
+    draft.details !== details;
+  // Active accounts of the chosen method, plus the payment's own account if it was archived.
+  const methodAccounts = accounts.filter(
+    (a) => a.method === draft.method && (a.active || a.id === accountId),
+  );
+  const pickAccount = (m: string) =>
+    !isAccountMethod(m) ? "" : m === method && accountId ? accountId : (accounts.find((a) => a.method === m && a.active)?.id ?? "");
 
   async function save() {
     setError("");
     setPending(true);
     if (dirty) {
-      const result = await updatePayment(paymentId, draft);
+      const result = await updatePayment(paymentId, {
+        ...draft,
+        accountId: isAccountMethod(draft.method) ? draft.accountId || null : null,
+      });
       if (!result.ok) {
         setPending(false);
         setError(result.message || Object.values(result.errors ?? {})[0] || "Could not save.");
@@ -127,15 +154,33 @@ export function PaymentEditor({
               <select
                 className={inlineField}
                 value={draft.method}
-                onChange={(e) => setDraft({ ...draft, method: e.target.value })}
+                onChange={(e) => setDraft({ ...draft, method: e.target.value, accountId: pickAccount(e.target.value) })}
               >
                 {PAYMENT_METHODS.map((m) => (
                   <option key={m.value} value={m.value}>
                     {m.label}
                   </option>
                 ))}
+                {method === "other" ? <option value="other">Other</option> : null}
               </select>
             </Field>
+            {methodAccounts.length ? (
+              <Field label={accountFieldLabel(draft.method)}>
+                <select
+                  className={inlineField}
+                  value={draft.accountId}
+                  onChange={(e) => setDraft({ ...draft, accountId: e.target.value })}
+                >
+                  {!draft.accountId ? <option value="">Choose an account</option> : null}
+                  {methodAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {accountLabel(a)}
+                      {a.active ? "" : " (archived)"}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : null}
             <Field label="Transaction date">
               <input
                 type="date"

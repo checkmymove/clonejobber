@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatDateNumericLondon, formatGBP } from "@/lib/format";
 import { getPaymentDetail } from "@/lib/payments/queries";
+import { listPaymentAccounts } from "@/lib/finance/accounts";
+import { getCompanyId } from "@/lib/company";
 import { PAYMENT_KIND_LABEL, PAYMENT_STATUS_LABEL } from "@/lib/payments/constants";
 import { PaymentEditor, PaymentHeaderActions } from "@/components/payments/payment-actions";
 import { StatusPill } from "@/components/funnel/list-kit";
@@ -12,8 +14,9 @@ export const dynamic = "force-dynamic";
 
 export default async function PagamentoDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const p = await getPaymentDetail(id);
+  const [p, companyId] = await Promise.all([getPaymentDetail(id), getCompanyId()]);
   if (!p) notFound();
+  const accounts = companyId ? await listPaymentAccounts(companyId, { includeArchived: true }) : [];
   const kind = PAYMENT_KIND_LABEL[p.kind] ?? p.kind;
   const unallocated = p.amount - p.allocations.reduce((s, a) => s + a.amount, 0);
 
@@ -58,6 +61,8 @@ export default async function PagamentoDetailPage({ params }: { params: Promise<
         <PaymentEditor
           paymentId={p.id}
           method={p.method}
+          accountId={p.account_id}
+          accounts={accounts.map(({ id, method, name, provider, active }) => ({ id, method, name, provider, active }))}
           paidOn={p.paid_on}
           reference={p.reference}
           details={p.details}

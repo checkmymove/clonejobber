@@ -313,7 +313,7 @@ async function paymentDraft(company: Company, id: string): Promise<Result> {
       card: {
         heading: p.kind === "deposit" ? "Deposit receipt" : "Payment receipt",
         amount: pounds(p.amount),
-        amountNote: `Paid on ${formatDateNumericLondon(p.paid_on)} · ${paymentMethodLabel(p.method)}${
+        amountNote: `Paid on ${formatDateNumericLondon(p.paid_on)} · ${paymentMethodLabel(p.method, p.account)}${
           p.reference ? ` · Ref ${p.reference}` : ""
         }`,
       },

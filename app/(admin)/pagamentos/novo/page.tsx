@@ -1,5 +1,6 @@
 import { listClientsForSelect } from "@/lib/clients/queries";
-import { COMPANY_SLUG } from "@/lib/company";
+import { COMPANY_SLUG, getCompanyId } from "@/lib/company";
+import { accountsByMethod } from "@/lib/finance/accounts";
 import { isUuid } from "@/lib/funnel/validation";
 import { todayLondonInput } from "@/lib/format";
 import { getCollectionAddress, listDepositQuotes, listOutstandingInvoices } from "@/lib/payments/queries";
@@ -22,7 +23,8 @@ export default async function NovoPagamentoPage({
   const sp = await searchParams;
   const clientId = sp.clientId && isUuid(sp.clientId) ? sp.clientId : "";
   const today = todayLondonInput();
-  const [clients, invoices, quotes, collectionAddress] = await Promise.all([
+  const companyId = await getCompanyId();
+  const [clients, invoices, quotes, collectionAddress, accounts] = await Promise.all([
     listClientsForSelect(COMPANY_SLUG),
     clientId ? listOutstandingInvoices(clientId) : [],
     clientId ? listDepositQuotes(clientId) : [],
@@ -32,6 +34,7 @@ export default async function NovoPagamentoPage({
           quoteId: sp.quoteId && isUuid(sp.quoteId) ? sp.quoteId : null,
         })
       : "",
+    companyId ? accountsByMethod(companyId) : { bank_transfer: [], card: [] },
   ]);
 
   return (
@@ -53,6 +56,7 @@ export default async function NovoPagamentoPage({
           initialQuoteId={sp.quoteId}
           returnTo={sp.returnTo}
           today={today}
+          accounts={accounts}
         />
       </div>
     </div>

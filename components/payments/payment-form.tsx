@@ -9,7 +9,15 @@ import { ClientSelect, ClientSummaryCard, type RichClient } from "@/components/f
 import { openSendDialog } from "@/components/funnel/send-dialog";
 import { StickySaveBar } from "@/components/forms/sticky-save-bar";
 import { createPayment, createPaymentAndPrepareSend } from "@/lib/payments/actions";
-import { PAYMENT_METHODS, paymentDetailsText } from "@/lib/payments/constants";
+import {
+  PAYMENT_METHODS,
+  accountFieldLabel,
+  accountLabel,
+  isAccountMethod,
+  paymentDetailsText,
+  type AccountMethod,
+  type PaymentAccount,
+} from "@/lib/payments/constants";
 import { formatDateNumericLondon, formatPounds, padMoney } from "@/lib/format";
 
 const ink = "text-[#042b3c]";
@@ -52,6 +60,7 @@ export function PaymentForm({
   initialQuoteId,
   returnTo,
   today,
+  accounts,
 }: {
   clients: RichClient[];
   clientId: string;
@@ -66,10 +75,15 @@ export function PaymentForm({
   initialQuoteId?: string;
   returnTo?: string;
   today: string;
+  /** Active bank accounts and card accounts from Finance › Payment methods. */
+  accounts: Record<AccountMethod, PaymentAccount[]>;
 }) {
   const router = useRouter();
   const [kind, setKind] = useState<"payment" | "deposit">(initialKind);
   const [method, setMethod] = useState("bank_transfer");
+  const firstAccount = (m: string) => (isAccountMethod(m) ? (accounts[m][0]?.id ?? "") : "");
+  const [accountId, setAccountId] = useState(() => firstAccount("bank_transfer"));
+  const methodAccounts = isAccountMethod(method) ? accounts[method] : [];
   const [paidOn, setPaidOn] = useState(today);
   const [reference, setReference] = useState("");
   const [details, setDetails] = useState("");
@@ -118,6 +132,7 @@ export function PaymentForm({
       clientId,
       kind,
       method,
+      accountId: isAccountMethod(method) ? accountId || null : null,
       paidOn,
       reference,
       details: shownDetails,
@@ -200,7 +215,15 @@ export function PaymentForm({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="block">
               <span className="mb-1 block text-[13px] text-[#5d6f78]">Payment method</span>
-              <select aria-label="Payment method" value={method} onChange={(e) => setMethod(e.target.value)} className={field}>
+              <select
+                aria-label="Payment method"
+                value={method}
+                onChange={(e) => {
+                  setMethod(e.target.value);
+                  setAccountId(firstAccount(e.target.value));
+                }}
+                className={field}
+              >
                 {PAYMENT_METHODS.map((m) => (
                   <option key={m.value} value={m.value}>
                     {m.label}
@@ -208,6 +231,23 @@ export function PaymentForm({
                 ))}
               </select>
             </label>
+            {methodAccounts.length ? (
+              <label className="block">
+                <span className="mb-1 block text-[13px] text-[#5d6f78]">{accountFieldLabel(method)}</span>
+                <select
+                  aria-label={accountFieldLabel(method)}
+                  value={accountId}
+                  onChange={(e) => setAccountId(e.target.value)}
+                  className={field}
+                >
+                  {methodAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {accountLabel(a)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <label className="block">
               <span className="mb-1 block text-[13px] text-[#5d6f78]">Reference #</span>
               <input aria-label="Reference" value={reference} onChange={(e) => setReference(e.target.value)} className={field} />

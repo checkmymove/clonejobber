@@ -17,7 +17,7 @@ import { buildSendDraft } from "@/lib/send/drafts";
 import type { SendDraft } from "@/lib/send/types";
 
 function refresh(paymentId?: string) {
-  revalidatePath("/pagamentos");
+  revalidatePath("/pagamentos", "layout");
   if (paymentId) revalidatePath(`/pagamentos/${paymentId}`);
   revalidatePath("/faturas", "layout");
   revalidatePath("/servicos", "layout");
@@ -71,7 +71,7 @@ export async function createPaymentAndPrepareSend(
 
 export async function updatePayment(
   paymentId: string,
-  input: { method: string; paidOn: string; reference: string; details: string },
+  input: { method: string; accountId?: string | null; paidOn: string; reference: string; details: string },
 ): Promise<PaymentResult> {
   await requireAdmin();
   const companyId = await getCompanyId();

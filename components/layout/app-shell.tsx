@@ -38,7 +38,14 @@ import { cn } from "@/lib/cn";
 import type { ShellAlert, ShellProfile } from "@/lib/shell";
 import { NOTIFICATIONS_SEEN_COOKIE, type NotificationKind, type ShellNotification } from "@/lib/notification-types";
 
-type NavItem = { href: string; label: string; icon: typeof House; exact?: boolean };
+type NavItem = {
+  href: string;
+  label: string;
+  icon: typeof House;
+  exact?: boolean;
+  /** Other sections the item stays highlighted on (Finance: Payments and Expenses tabs). */
+  also?: string[];
+};
 
 const NAV: NavItem[] = [
   { href: "/", label: "Dashboard", icon: House, exact: true },
@@ -48,7 +55,7 @@ const NAV: NavItem[] = [
   { href: "/cotacoes", label: "Quotes", icon: FileText },
   { href: "/servicos", label: "Jobs", icon: Hammer },
   { href: "/faturas", label: "Invoices", icon: ReceiptText },
-  { href: "/pagamentos", label: "Payments", icon: CreditCard },
+  { href: "/pagamentos", label: "Finance", icon: CreditCard, also: ["/despesas"] },
 ];
 
 // Configuration, outside the funnel.
@@ -56,7 +63,6 @@ const NAV_CONFIG: NavItem[] = [
   { href: "/produtos-servicos", label: "Products & Services", icon: Box },
   { href: "/equipa", label: "Team", icon: UserRound },
   { href: "/horas", label: "Timesheets", icon: Clock },
-  { href: "/despesas", label: "Expenses", icon: Wallet },
   { href: "/relatorios", label: "Reports", icon: ChartColumn },
 ];
 
@@ -244,7 +250,9 @@ export function AppShell({
   }, []);
 
   const navLink = (item: NavItem) => {
-    const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
+    const active = item.exact
+      ? pathname === item.href
+      : [item.href, ...(item.also ?? [])].some((href) => pathname.startsWith(href));
     return (
       <Link
         key={item.label}

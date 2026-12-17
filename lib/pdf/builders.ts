@@ -188,7 +188,7 @@ export async function buildReceiptPdf(paymentId: string): Promise<BuiltPdf | nul
     recipientLines: [...addressLines(p.client_address), p.client_phone ?? "", p.client_email ?? ""].filter(Boolean),
     facts: [
       { label: "Paid on", value: date(p.paid_on) },
-      { label: "Method", value: paymentMethodLabel(p.method) },
+      { label: "Method", value: paymentMethodLabel(p.method, p.account) },
       ...(p.reference ? [{ label: "Reference", value: p.reference }] : []),
     ],
     headline: { label: "Amount paid", value: moneyText(p.amount) },

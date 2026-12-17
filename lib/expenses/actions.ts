@@ -16,8 +16,14 @@ function isCheckViolation(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: string }).code === "23514";
 }
 
+/** Column not there yet (expenses.fixed comes with migration 0031). */
+function isMissingColumn(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: string }).code === "42703";
+}
+
 function refresh(jobId?: string | null) {
   revalidatePath("/despesas");
+  revalidatePath("/");
   revalidatePath("/relatorios");
   if (jobId) revalidatePath(`/servicos/${jobId}`);
 }
@@ -39,20 +45,22 @@ export async function saveExpenseAction(id: string | null, input: ExpenseInput):
       const rows = await sql`
         update expenses set spent_on = ${e.spentOn}, category = ${e.category}, description = ${e.description},
                vendor = ${e.vendor}, amount = ${e.amount}, payment_method = ${e.paymentMethod},
-               job_id = ${e.jobId}, updated_at = now()
+               job_id = ${e.jobId}, fixed = coalesce(${e.fixed}::boolean, fixed), updated_at = now()
         where id = ${id} and company_id = ${companyId}
         returning id
       `;
       if (!rows[0]) return { ok: false, message: "Expense not found." };
     } else {
       await sql`
-        insert into expenses (company_id, spent_on, category, description, vendor, amount, payment_method, job_id)
+        insert into expenses (company_id, spent_on, category, description, vendor, amount, payment_method, job_id, fixed)
         values (${companyId}, ${e.spentOn}, ${e.category}, ${e.description}, ${e.vendor}, ${e.amount},
-                ${e.paymentMethod}, ${e.jobId})
+                ${e.paymentMethod}, ${e.jobId}, ${e.fixed ?? false})
       `;
     }
   } catch (error) {
-    if (isMissingExpensesTable(error) || isCheckViolation(error)) return { ok: false, message: MISSING };
+    if (isMissingExpensesTable(error) || isCheckViolation(error) || isMissingColumn(error)) {
+      return { ok: false, message: MISSING };
+    }
     throw error;
   }
   refresh(e.jobId);
@@ -63,13 +71,17 @@ export async function deleteExpenseAction(id: string): Promise<ExpenseActionResu
   await requireAdmin();
   const companyId = await getCompanyId();
   if (!companyId) return { ok: false, message: "Company not found." };
+  let jobId: string | null = null;
   try {
-    const rows = await sql`delete from expenses where id = ${id} and company_id = ${companyId} returning id`;
+    const rows = await sql<{ job_id: string | null }[]>`
+      delete from expenses where id = ${id} and company_id = ${companyId} returning job_id
+    `;
     if (!rows[0]) return { ok: false, message: "Expense not found." };
+    jobId = rows[0].job_id;
   } catch (error) {
     if (isMissingExpensesTable(error)) return { ok: false, message: MISSING };
     throw error;
   }
-  refresh();
+  refresh(jobId);
   return { ok: true };
 }

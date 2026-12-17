@@ -133,3 +133,15 @@ Fonte: conta Jobber da Moving London (`/clients/:id?tab=info|communication|media
 **Painel direito**: Overview (Lifetime value, Current balance com link para Billing), Tags (+ abre "Add tags" com Cancel/Save), Last communication (data, assunto, Read more…, seta para Communication), Notes (caixa tracejada "Leave an internal note…").
 
 **No Job To Go**: `app/(admin)/clientes/[id]/page.tsx` com `components/clients/client-view.tsx` (diálogos, menus, chips), `client-panels.tsx` (Tags, Notes, Communication, galeria) e `lib/clients/detail-queries.ts` (Billing, Client schedule, Recent pricing). Fontes de ficheiros: Client (upload manual) e Requests. Ficam de fora: login do cliente, merge, statements, saldo inicial, métodos de pagamento guardados.
+
+## Finance (Payments + Expenses), observado em 17 dez 2026
+
+Fonte: separador Payouts de `/payments?tab=payouts` na conta Jobber da Moving London, via Chrome com porta de debug (fluxo REA de observação; os pop-overs foram abertos e fechados sem aplicar filtro).
+
+**Filtros do Payouts**: pill **Method** (combobox: All, Standard, Instant) e pill **Date** (botão "Select Date Range", "Date | All") que abre um pop-over com o select "Date range": All, Last week, Last 30 days, Last month, This month, This year, Last 12 months, Custom range. Custom range mostra Start date e End date (dd/mm/aaaa, com calendário) e o botão Apply. Tabela: Date, Type, Payout status, Amount; botão Email CSV.
+
+**Como o Job To Go modela** (migração 0031):
+- Menu "Finance" (rota `/pagamentos`) com os separadores Payments (`/pagamentos`) e Expenses (`/despesas`), mais Payment methods (`/pagamentos/metodos`).
+- Métodos fixos: bank transfer, credit/debit card, cash, cheque, PayPal, Stripe. Bank transfer e card têm contas (`payment_accounts`: nome + banco/fornecedor); cada pagamento com esses métodos grava `payments.account_id` (obrigatório enquanto houver contas activas do método). Conta com pagamentos só é arquivada, nunca apagada.
+- Payments mostra uma caixa por conta de bank transfer com o recebido no período do filtro Date (ou últimos 30 dias).
+- Expenses junta as despesas (`expenses`, com `fixed`) e o labour dos timesheets (entradas terminadas, horas × taxa, agrupadas por job e dia). Caixas Total, Fixed, Labour e Others; filtros Method e Date iguais aos do Payouts.

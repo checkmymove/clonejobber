@@ -2,15 +2,19 @@ import Link from "next/link";
 import { ClickableRow } from "@/components/clickable-row";
 import { formatDateNumericLondon, formatGBP, formatPounds } from "@/lib/format";
 import { getCompanyId } from "@/lib/company";
-import { getPaymentMetrics, listPayments, type PaymentRow } from "@/lib/payments/queries";
+import { getAccountTotals, getPaymentMetrics, listPayments, rangeBounds, type PaymentRow } from "@/lib/payments/queries";
 import {
   PAYMENT_KIND_LABEL,
   PAYMENT_METHODS,
   PAYMENT_STATUS_LABEL,
+  accountLabel,
   paymentMethodLabel,
 } from "@/lib/payments/constants";
+import { listPaymentAccounts } from "@/lib/finance/accounts";
+import { PAYMENT_RANGE_OPTIONS, previousBounds, rangeLabel } from "@/lib/finance/ranges";
 import { EmptyState } from "@/components/ui";
-import { FilterBar, KpiCard, SortTh, StatusDot } from "@/components/funnel/list-kit";
+import { FilterBar, KpiCard, SortTh, StatusDot, listHref } from "@/components/funnel/list-kit";
+import { FinanceHeader } from "@/components/finance/finance-header";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +31,8 @@ function sortPayments(rows: PaymentRow[], sort: string | undefined, dir: string 
   const by: Record<string, (a: PaymentRow, b: PaymentRow) => number> = {
     client: (a, b) => a.client_name.localeCompare(b.client_name),
     date: (a, b) => a.paid_on.localeCompare(b.paid_on),
-    method: (a, b) => paymentMethodLabel(a.method).localeCompare(paymentMethodLabel(b.method)),
+    method: (a, b) =>
+      paymentMethodLabel(a.method, a.account).localeCompare(paymentMethodLabel(b.method, b.account)),
     amount: (a, b) => a.amount - b.amount,
   };
   const cmp = by[sort];
@@ -37,23 +42,46 @@ function sortPayments(rows: PaymentRow[], sort: string | undefined, dir: string 
 export default async function PagamentosPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const companyId = await getCompanyId();
-  const [rows, metrics] = companyId
-    ? await Promise.all([listPayments(companyId, params), getPaymentMetrics(companyId)])
-    : [[], null];
+  // Bank boxes: the Date filter's period, or the past 30 days while it is All.
+  const listBounds = rangeBounds(params.range);
+  const boxBounds = listBounds ?? rangeBounds("30d")!;
+  const boxPeriod = listBounds ? rangeLabel(params.range) : "Past 30 days";
+  const [rows, metrics, banks, accounts] = companyId
+    ? await Promise.all([
+        listPayments(companyId, params),
+        getPaymentMetrics(companyId),
+        getAccountTotals(companyId, "bank_transfer", boxBounds, previousBounds(boxBounds)),
+        listPaymentAccounts(companyId, { includeArchived: true }),
+      ])
+    : [[], null, [], []];
   const sorted = sortPayments(rows, params.sort, params.dir);
   const filtering = Boolean(params.q || params.method || params.kind || params.range);
+  // Method filter: each method, and under bank transfer and card each of their accounts.
+  const methodOptions = PAYMENT_METHODS.flatMap((m) => [
+    { value: m.value, label: m.label },
+    ...accounts
+      .filter((a) => a.method === m.value && (a.active || a.payments > 0))
+      .map((a) => ({ value: `account:${a.id}`, label: `\u00a0\u00a0\u00a0${accountLabel(a)}${a.active ? "" : " (archived)"}` })),
+  ]);
+  const bankHref = (accountId: string | null) =>
+    listHref("/pagamentos", params, {
+      method: accountId ? `account:${accountId}` : "none:bank_transfer",
+      ...(listBounds ? {} : { range: "30d" }),
+    });
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold tracking-tight text-ink">Payments</h1>
-        <Link
-          href="/pagamentos/novo"
-          className="inline-flex h-10 items-center gap-2 rounded-xl bg-ink px-4 text-sm font-bold text-white hover:opacity-90"
-        >
-          + Record payment
-        </Link>
-      </div>
+      <FinanceHeader
+        tab="payments"
+        action={
+          <Link
+            href="/pagamentos/novo"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-ink px-4 text-sm font-bold text-white hover:opacity-90"
+          >
+            + Record payment
+          </Link>
+        }
+      />
 
       {metrics ? (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -84,6 +112,37 @@ export default async function PagamentosPage({ searchParams }: { searchParams: P
       ) : null}
 
       <div className="mt-6 mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-base font-bold text-ink">Bank transfer by account</h2>
+        <Link href="/pagamentos/metodos" className="text-sm font-semibold text-accent hover:underline">
+          Manage bank accounts
+        </Link>
+      </div>
+      {banks.length === 0 ? (
+        <EmptyState>
+          No bank accounts yet. Add them in Payment methods to see what each one received.
+        </EmptyState>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+          {banks.map((b) => (
+            <KpiCard
+              key={b.account_id ?? "none"}
+              title={b.account_id ? accountLabel(b) : "No account"}
+              period={`${boxPeriod}${b.active ? "" : " · archived"}`}
+              hint={
+                b.account_id
+                  ? "Bank transfer payments and deposits received in this account in the period."
+                  : "Bank transfer payments recorded without an account (before accounts existed). Open one to choose its account."
+              }
+              value={formatGBP(b.amount)}
+              trend={trendPct(b.amount, b.previous)}
+              sub={`${b.count} payment${b.count === 1 ? "" : "s"}`}
+              href={bankHref(b.account_id)}
+            />
+          ))}
+        </div>
+      )}
+
+      <div className="mt-6 mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-bold text-ink">
           {filtering ? "Filtered payments" : "All payments"}{" "}
           <span className="font-medium text-ink-mute">({sorted.length} results)</span>
@@ -104,17 +163,14 @@ export default async function PagamentosPage({ searchParams }: { searchParams: P
           {
             name: "method",
             label: "Method",
-            options: PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label })),
+            options: params.method?.startsWith("none:")
+              ? [...methodOptions, { value: params.method, label: "No account" }]
+              : methodOptions,
           },
           {
             name: "range",
             label: "Date",
-            options: [
-              { value: "30d", label: "Last 30 days" },
-              { value: "month", label: "This month" },
-              { value: "last_month", label: "Last month" },
-              { value: "year", label: "This year" },
-            ],
+            options: PAYMENT_RANGE_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
           },
         ]}
       />
@@ -176,7 +232,10 @@ export default async function PagamentosPage({ searchParams }: { searchParams: P
                     <td className="px-4 py-3.5">
                       <StatusDot dot="bg-emerald-500" label={PAYMENT_STATUS_LABEL[p.status] ?? p.status} />
                     </td>
-                    <td data-label="Method" className="px-4 py-3.5 text-ink-soft">{paymentMethodLabel(p.method)}</td>
+                    <td data-label="Method" className="px-4 py-3.5 text-ink-soft">
+                      {paymentMethodLabel(p.method)}
+                      {p.account ? <span className="block text-xs text-ink-mute">{accountLabel(p.account)}</span> : null}
+                    </td>
                     <td className="px-4 py-3.5 text-ink-soft">{PAYMENT_KIND_LABEL[p.kind] ?? p.kind}</td>
                     <td className="px-4 py-3.5 text-right font-semibold text-ink">
                       {formatPounds(p.amount / 100)}
