@@ -23,7 +23,7 @@ export type PdfLine = {
 export type PdfRow = { label: string; value: string; strong?: boolean };
 
 export type DocumentPdf = {
-  /** "Quote #Q-0017", "Job #JOB-0003", "Invoice #INV-0004" */
+  /** "Invoice #INV-0004"; empty for quotes and jobs (their numbers are internal). */
   heading: string;
   title: string;
   companyName: string;
@@ -259,9 +259,14 @@ function drawRecipientAndBox(ctx: Ctx) {
   const bx = 330;
   const bw = RIGHT - bx;
   let by = startY + 10;
-  ctx.page.drawRectangle({ x: bx, y: by - 30, width: bw, height: 30, color: DARK });
-  text(ctx, doc.heading, bx + 10, by - 20, 13, { bold: true, color: rgb(1, 1, 1) });
-  by -= 30;
+  if (doc.heading) {
+    ctx.page.drawRectangle({ x: bx, y: by - 30, width: bw, height: 30, color: DARK });
+    text(ctx, doc.heading, bx + 10, by - 20, 13, { bold: true, color: rgb(1, 1, 1) });
+    by -= 30;
+  } else {
+    // Facts start level with the client name.
+    by = startY - 12;
+  }
   for (const row of doc.facts) {
     ctx.page.drawRectangle({ x: bx, y: by - 19, width: bw, height: 19, color: SOFT });
     ctx.page.drawLine({ start: { x: bx, y: by - 19 }, end: { x: RIGHT, y: by - 19 }, thickness: 0.5, color: rgb(1, 1, 1) });
@@ -382,7 +387,7 @@ function drawAppendix(ctx: Ctx) {
 
 export async function renderDocumentPdf(doc: DocumentPdf): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(pdfSafe(`${doc.heading} - ${doc.companyName}`));
+  pdf.setTitle(pdfSafe([doc.heading || doc.recipientName, doc.companyName].filter(Boolean).join(" - ")));
   pdf.setProducer("Job To Go");
   const ctx: Ctx = {
     pdf,

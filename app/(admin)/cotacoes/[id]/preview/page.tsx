@@ -45,8 +45,7 @@ export default async function QuotePreviewPage({
 
         <section className="mt-6 grid grid-cols-1 gap-6 border-b border-[#e6ebed] pb-6 sm:grid-cols-[minmax(0,1fr)_220px]">
           <div>
-            <p className="text-sm text-[#5d6f78]">Quote {q.number}</p>
-            <p className="mt-2 text-[18px] font-bold text-[#042b3c]">{clientName}</p>
+            <p className="text-[18px] font-bold text-[#042b3c]">Client - {clientName}</p>
             {headerAddress ? <p className="mt-1 text-sm">{headerAddress}</p> : null}
             {q.client_phone ? <p className="text-sm">{q.client_phone}</p> : null}
             {q.deposit > 0 ? (

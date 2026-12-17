@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { getCompanyName } from "@/lib/company";
 import { formatDateNumericLondon, formatGBP } from "@/lib/format";
 import { isUuid } from "@/lib/funnel/validation";
-import { getInvoiceDetail } from "@/lib/invoices/queries";
+import { getInvoiceDetail, getInvoiceTerms } from "@/lib/invoices/queries";
+import { QUOTE_TERMS } from "@/lib/quotes/terms";
 import { INVOICE_STATUS_META } from "@/lib/invoices/status";
 import { ClientDocumentView, type ClientDocRow } from "@/components/funnel/client-document-view";
 
@@ -14,7 +15,10 @@ export default async function PublicInvoicePage({ params }: { params: Promise<{ 
   if (!isUuid(id)) notFound();
   const inv = await getInvoiceDetail(id);
   if (!inv || inv.status === "cancelled") notFound();
-  const companyName = await getCompanyName();
+  const [companyName, terms] = await Promise.all([
+    getCompanyName(),
+    getInvoiceTerms(inv.message, inv.quote_id, QUOTE_TERMS),
+  ]);
   const draft = inv.status === "draft";
 
   const totals: ClientDocRow[] = [
@@ -30,9 +34,9 @@ export default async function PublicInvoicePage({ params }: { params: Promise<{ 
     <ClientDocumentView
       companyName={companyName}
       heading={`Invoice #${inv.number}`}
-      title={inv.subject}
+      title=""
       status={draft ? undefined : INVOICE_STATUS_META[inv.list_status]}
-      clientName={inv.client_name}
+      clientName={`Client - ${inv.client_name}`}
       clientLines={[inv.client_address, inv.client_phone]}
       facts={[
         { label: "Issued", value: draft ? "—" : formatDateNumericLondon(inv.issued_on) },
@@ -42,10 +46,7 @@ export default async function PublicInvoicePage({ params }: { params: Promise<{ 
       showPrices
       totals={totals}
       pdfHref={`/i/${inv.id}/pdf`}
-    >
-      {inv.message.trim() ? (
-        <p className="mt-6 whitespace-pre-wrap border-t border-line pt-4 text-sm text-ink-soft">{inv.message}</p>
-      ) : null}
-    </ClientDocumentView>
+      terms={terms}
+    />
   );
 }

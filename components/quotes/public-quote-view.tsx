@@ -111,7 +111,7 @@ export function PublicQuoteView({ quote, hub }: { quote: QuoteDetail; hub: Clien
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
           <Card className="p-5">
             <div className="flex items-center gap-2">
-              <p className="text-[18px] font-extrabold text-ink">{name}</p>
+              <p className="text-[18px] font-extrabold text-ink">Client - {name}</p>
               <span className="h-2 w-2 rounded-full bg-sky-500" aria-hidden />
             </div>
             {address.length ? (
@@ -133,7 +133,6 @@ export function PublicQuoteView({ quote, hub }: { quote: QuoteDetail; hub: Clien
             ) : null}
 
             <div className="mt-6 space-y-4">
-              <Field label="Title" value={quote.title || "Quote"} />
               <Field
                 label="Moving date"
                 value={quote.valid_until ? formatDateNumericLondon(quote.valid_until) : "—"}

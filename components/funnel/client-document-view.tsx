@@ -26,6 +26,7 @@ export function ClientDocumentView({
   pdfHref,
   afterFacts,
   totalsLast = false,
+  terms,
   children,
 }: {
   companyName: string;
@@ -43,6 +44,8 @@ export function ClientDocumentView({
   afterFacts?: ReactNode;
   /** Totals at the very end of the card, after the extra sections (the job's value). */
   totalsLast?: boolean;
+  /** Terms and conditions, last on the page as on the PDF. */
+  terms?: string;
   children?: ReactNode;
 }) {
   const totalsBlock = totals.length ? (
@@ -156,6 +159,18 @@ export function ClientDocumentView({
           {children}
 
           {totalsLast ? totalsBlock : null}
+
+          {terms?.trim() ? (
+            <details className="mt-6 border-t border-line pt-4">
+              <summary className="cursor-pointer list-none text-[15px] font-bold text-ink marker:content-none [&::-webkit-details-marker]:hidden">
+                <span className="flex items-center justify-between gap-3">
+                  Terms and conditions
+                  <span className="text-lg font-normal text-ink-mute">⌄</span>
+                </span>
+              </summary>
+              <p className="mt-3 max-h-96 overflow-y-auto whitespace-pre-wrap text-sm leading-6 text-ink-soft">{terms}</p>
+            </details>
+          ) : null}
         </Card>
       </div>
     </div>

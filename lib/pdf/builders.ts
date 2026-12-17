@@ -2,7 +2,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { COMPANY_SLUG } from "@/lib/company";
 import { formatDateNumericLondon, todayLondonInput } from "@/lib/format";
-import { getInvoiceDetail } from "@/lib/invoices/queries";
+import { getInvoiceDetail, getInvoiceTerms } from "@/lib/invoices/queries";
 import { deriveInvoiceStatus } from "@/lib/invoices/status";
 import { getJobDetail, getJobTerms } from "@/lib/jobs/queries";
 import { QUOTE_TERMS } from "@/lib/quotes/terms";
@@ -50,10 +50,11 @@ export async function buildQuotePdf(quoteId: string): Promise<BuiltPdf | null> {
     ...(q.deposit ? [{ label: "Required deposit", value: moneyText(q.deposit) }] : []),
   ];
   const bytes = await renderDocumentPdf({
-    heading: `Quote #${q.number}`,
-    title: q.title,
+    // Same rules as Preview as Client: no internal number or title, "Client - Name".
+    heading: "",
+    title: "",
     companyName: q.company_name,
-    recipientName: q.client_name,
+    recipientName: `Client - ${q.client_name}`,
     recipientLines: [...addressLines(q.client_address), q.client_phone, q.client_email],
     facts: [
       { label: "Sent", value: date(q.sent_at ?? q.created_at) },
@@ -88,20 +89,21 @@ export async function buildJobPdf(jobId: string): Promise<BuiltPdf | null> {
   const first = j.visits.find((v) => v.visit_date === dated[0]);
   const time = first && !first.anytime && first.start_time ? `${first.start_time}${first.end_time ? ` - ${first.end_time}` : ""}` : "";
   const bytes = await renderDocumentPdf({
-    heading: `Job #${j.number}`,
-    title: j.title,
+    // Same as Preview as Client: no job number or title (Driver + Helper), "Client - Name".
+    heading: "",
+    title: "",
     companyName: company.name,
-    recipientName: j.client_name,
+    recipientName: `Client - ${j.client_name}`,
     recipientLines: [...addressLines(j.pickup_address || j.client_address), j.client_phone, j.client_email],
     facts: [
       { label: "Scheduled", value: dated[0] ? date(dated[0]) : "Unscheduled" },
       ...(time ? [{ label: "Arrival time", value: time }] : []),
-      { label: "Description", value: j.title || "Job" },
     ],
     lines: j.lines,
     showPrices: false,
     lineDate: dated[0] ? date(dated[0]) : undefined,
-    totals: [],
+    // The job value approved on the quote, bottom right.
+    totals: [{ label: "Total", value: moneyText(j.total), strong: true }],
     note: [
       j.pickup_address ? `Collection: ${j.pickup_address}` : "",
       j.delivery_address ? `Delivery: ${j.delivery_address}` : "",
@@ -120,7 +122,8 @@ const INVOICE_NOTE = "Thank you for your business. Please contact us with any qu
 export async function buildInvoicePdf(invoiceId: string): Promise<BuiltPdf | null> {
   const inv = await getInvoiceDetail(invoiceId);
   if (!inv) return null;
-  const company = await companyName();
+  // Same terms the invoice page and its client view show.
+  const [company, terms] = await Promise.all([companyName(), getInvoiceTerms(inv.message, inv.quote_id, QUOTE_TERMS)]);
   const status = deriveInvoiceStatus(inv.status, inv.due_on, todayLondonInput());
   const draft = inv.status === "draft";
   const totals: PdfRow[] = [
@@ -133,9 +136,9 @@ export async function buildInvoicePdf(invoiceId: string): Promise<BuiltPdf | nul
   ];
   const bytes = await renderDocumentPdf({
     heading: `Invoice #${inv.number}`,
-    title: inv.subject,
+    title: "",
     companyName: company.name,
-    recipientName: inv.client_name,
+    recipientName: `Client - ${inv.client_name}`,
     recipientLines: addressLines(inv.client_address),
     facts: [
       { label: "Issued", value: draft ? date(todayLondonInput()) : date(inv.issued_on) },
@@ -146,10 +149,7 @@ export async function buildInvoicePdf(invoiceId: string): Promise<BuiltPdf | nul
     showPrices: true,
     totals,
     note: INVOICE_NOTE,
-    appendix:
-      inv.message.trim() && inv.message.trim() !== INVOICE_NOTE
-        ? { title: "Terms and conditions", body: inv.message }
-        : undefined,
+    appendix: terms.trim() ? { title: "Terms and conditions", body: terms } : undefined,
     stamp: status === "paid" ? "PAID" : status === "past_due" ? "PAST DUE" : undefined,
   });
   return { bytes, fileName: pdfFileName("Invoice", inv.client_name), companyId: company.id };

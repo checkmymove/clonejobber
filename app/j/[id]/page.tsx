@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { getCompanyName } from "@/lib/company";
 import { formatDateNumericLondon, formatGBP } from "@/lib/format";
 import { isUuid } from "@/lib/funnel/validation";
-import { getJobDetail, type JobVisit } from "@/lib/jobs/queries";
+import { getJobDetail, getJobTerms, type JobVisit } from "@/lib/jobs/queries";
+import { QUOTE_TERMS } from "@/lib/quotes/terms";
 import { ClientDocumentView } from "@/components/funnel/client-document-view";
 import { RouteEstimateCard } from "@/components/funnel/route-estimate-card";
 
@@ -21,7 +22,10 @@ export default async function PublicJobPage({ params }: { params: Promise<{ id: 
   if (!isUuid(id)) notFound();
   const job = await getJobDetail(id);
   if (!job || job.status === "cancelled") notFound();
-  const companyName = await getCompanyName();
+  const [companyName, terms] = await Promise.all([
+    getCompanyName(),
+    getJobTerms(job.instructions, job.quote_id, QUOTE_TERMS),
+  ]);
   const visits = job.visits.filter((v) => v.status !== "cancelled");
 
   return (
@@ -49,6 +53,7 @@ export default async function PublicJobPage({ params }: { params: Promise<{ id: 
       // The job value approved on the quote, bottom right of the page.
       totals={[{ label: "Total", value: formatGBP(job.total), strong: true }]}
       totalsLast
+      terms={terms}
       pdfHref={`/j/${job.id}/pdf`}
       afterFacts={
         <RouteEstimateCard
