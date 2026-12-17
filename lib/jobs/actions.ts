@@ -309,3 +309,18 @@ export async function saveJobLinesAction(
   }
   return result;
 }
+
+/** Terms and conditions pencil on the job page (kept in jobs.instructions, unused otherwise). */
+export async function saveJobTerms(jobId: string, message: string): Promise<ActionResult> {
+  await requireAdmin();
+  const companyId = await getCompanyId();
+  if (!companyId) return { ok: false, message: "Company not found." };
+  const rows = await sql`
+    update jobs set instructions = ${message.trim()}, updated_at = now()
+    where id = ${jobId} and company_id = ${companyId}
+    returning id
+  `;
+  if (!rows[0]) return { ok: false, message: "Job not found" };
+  revalidatePath(`/servicos/${jobId}`);
+  return { ok: true, id: jobId };
+}

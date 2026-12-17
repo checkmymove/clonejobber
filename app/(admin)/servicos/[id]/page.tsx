@@ -6,7 +6,9 @@ import { CollapsibleSection } from "@/components/collapsible-section";
 import { INFO_ICONS, JobInfoStrip } from "@/components/jobs/job-info-strip";
 import { ClickableRow } from "@/components/clickable-row";
 import { formatDateNumericLondon, formatGBP, penceToInput, todayLondonInput } from "@/lib/format";
-import { getJobDetail, type JobVisit } from "@/lib/jobs/queries";
+import { getJobDetail, getJobTerms, type JobVisit } from "@/lib/jobs/queries";
+import { QUOTE_TERMS } from "@/lib/quotes/terms";
+import { JobTermsCard } from "@/components/jobs/job-terms-card";
 import { JOB_STATUS_META } from "@/lib/jobs/status";
 import { INVOICE_STATUS_META, deriveInvoiceStatus } from "@/lib/invoices/status";
 import { getQuoteDeposits } from "@/lib/payments/queries";
@@ -65,7 +67,7 @@ export default async function ServicoDetailPage({ params }: { params: Promise<{ 
   if (!j) notFound();
 
   const today = todayLondonInput();
-  const [request, deposits, labour, team, visitMembers, client, emails, expenses, services, products] = await Promise.all([
+  const [request, deposits, labour, team, visitMembers, client, emails, expenses, services, products, terms] = await Promise.all([
     j.linked_request_id ? getRequestDetail(j.linked_request_id) : null,
     j.quote_id ? getQuoteDeposits(j.quote_id) : null,
     getJobLabour(j.id),
@@ -76,6 +78,7 @@ export default async function ServicoDetailPage({ params }: { params: Promise<{ 
     listJobExpenses(j.id),
     companyId ? getActiveServices(companyId) : [],
     companyId ? listProducts(companyId, "", "name", "asc") : [],
+    getJobTerms(j.instructions, j.quote_id, QUOTE_TERMS),
   ]);
   if (!client) notFound();
   const catalog = products.map((p) => ({
@@ -371,6 +374,7 @@ export default async function ServicoDetailPage({ params }: { params: Promise<{ 
         </CollapsibleSection>
 
         {snapshot && request ? <RequestInventoryCard snapshot={snapshot} files={request.files} /> : null}
+        <JobTermsCard id={j.id} terms={terms} />
         <NotesCard kind="job" id={j.id} notes={j.notes} />
         <SentCard kind="job" id={j.id} />
       </div>

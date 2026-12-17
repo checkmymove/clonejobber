@@ -396,3 +396,16 @@ export async function getVisitCompletion(companyId: string, visitId: string): Pr
     invoice: invoiceId ? { id: invoiceId, number: invoiceNumber ?? "" } : null,
   };
 }
+
+/**
+ * Terms and conditions shown on the job: its own text once edited there, otherwise
+ * the terms of the quote it came from, otherwise the company's standard terms.
+ */
+export async function getJobTerms(own: string, quoteId: string | null, fallback: string): Promise<string> {
+  if (own.trim()) return own;
+  if (quoteId) {
+    const rows = await sql<{ message: string }[]>`select message from quotes where id = ${quoteId}`;
+    if (rows[0]?.message.trim()) return rows[0].message;
+  }
+  return fallback;
+}
