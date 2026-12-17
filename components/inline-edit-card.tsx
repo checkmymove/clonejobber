@@ -1,6 +1,7 @@
 "use client";
 
 import { ServiceNameField } from "@/components/funnel/service-name-field";
+import { BoldTextArea } from "@/components/bold-text";
 import type { CatalogItem } from "@/components/quotes/quote-inline-cards";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -395,7 +396,7 @@ export function LineFields({
                 </div>
               </div>
             </div>
-            <label className="block">
+            <div>
               <span className="mb-1 flex items-center justify-between gap-3">
                 <span className="text-[13px] text-ink-soft">Service summary</span>
                 <button
@@ -406,13 +407,12 @@ export function LineFields({
                   Remove line
                 </button>
               </span>
-              <textarea
-                aria-label={`Line ${index + 1} summary`}
-                className="min-h-[180px] w-full resize-y rounded-lg border border-line bg-white px-3 py-2 text-[15px] leading-6 text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+              <BoldTextArea
+                ariaLabel={`Line ${index + 1} summary`}
                 value={line.description}
-                onChange={(e) => patch(line.id, { description: e.target.value })}
+                onChange={(description) => patch(line.id, { description })}
               />
-            </label>
+            </div>
           </div>
         ))}
       </div>

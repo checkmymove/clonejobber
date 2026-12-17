@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { FileDown } from "lucide-react";
+import { BoldText } from "@/components/bold-text-view";
 import { quoteClientGreeting } from "@/lib/email/templates";
 import { formatDateNumericLondon, formatPounds, penceToInput } from "@/lib/format";
 import type { QuoteDetail } from "@/lib/quotes/queries";
@@ -212,7 +213,7 @@ export function PublicQuoteView({ quote, hub }: { quote: QuoteDetail; hub: Clien
                   <div className="mt-3">
                     <p className="mb-1 text-[13px] text-ink-soft">Service summary</p>
                     <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-white px-3 py-3 text-sm leading-6 text-ink">
-                      {line.description}
+                      <BoldText text={line.description} />
                     </div>
                   </div>
                 ) : null}

@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Box, Calculator, CalendarDays, ChevronDown, Clock, FileText } from "lucide-react";
 import { CardIcon, CARD_TITLE } from "@/components/card-icon";
 import { Card } from "@/components/ui";
+import { BoldText } from "@/components/bold-text-view";
 import { cn } from "@/lib/cn";
 import { formatGBP, formatDateLondon, penceToInput } from "@/lib/format";
 import type { QuoteInput } from "@/lib/funnel/validation";
@@ -234,7 +235,8 @@ function descriptionBlocks(text: string) {
   for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
     const line = raw.trim();
     if (!line) continue;
-    const bullet = line.match(/^[-•*]\s*(.+)$/);
+    // "*" starts a bullet only on its own: "**" opens bold text.
+    const bullet = line.match(/^(?:[-•]|\*(?!\*))\s*(.+)$/);
     const last = blocks[blocks.length - 1];
     if (bullet) {
       if (last?.kind === "ul") last.items.push(bullet[1]);
@@ -297,11 +299,15 @@ function LineDescription({ text }: { text: string }) {
           b.kind === "ul" ? (
             <ul key={i} className="list-disc space-y-0.5 pl-4">
               {b.items.map((item, j) => (
-                <li key={j}>{item}</li>
+                <li key={j}>
+                  <BoldText text={item} />
+                </li>
               ))}
             </ul>
           ) : (
-            <p key={i}>{b.text}</p>
+            <p key={i}>
+              <BoldText text={b.text} />
+            </p>
           ),
         )}
         {!open && overflows ? (

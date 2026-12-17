@@ -1,4 +1,5 @@
 import { formatDateLondon, formatGBP, formatPounds } from "../format";
+import { boldToHtml } from "../bold-text";
 
 type Line = { name: string; description?: string; quantity: number; unitPrice: number; total: number };
 
@@ -27,7 +28,7 @@ function linesTable(lines: Line[]): string {
       (l) => `<tr>
         <td style="padding:8px 0;border-bottom:1px solid #d5dde1">
           <strong>${escapeHtml(l.name)}</strong>
-          ${l.description ? `<div style="color:#5d6f78;font-size:13px">${escapeHtml(l.description)}</div>` : ""}
+          ${l.description ? `<div style="color:#5d6f78;font-size:13px">${boldToHtml(l.description)}</div>` : ""}
           <div style="color:#8aa0a8;font-size:12px">${l.quantity} × ${formatGBP(l.unitPrice)}</div>
         </td>
         <td style="padding:8px 0;border-bottom:1px solid #d5dde1;text-align:right">${formatGBP(l.total)}</td>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { BoldText } from "@/components/bold-text-view";
 import { formatDateLondon, formatPounds } from "@/lib/format";
 import { getQuoteDetail } from "@/lib/quotes/queries";
 import type { QuoteStop } from "@/lib/quotes/types";
@@ -103,7 +104,9 @@ export default async function QuotePreviewPage({
                     </div>
                   ) : null}
                   {line.description?.trim() ? (
-                    <p className="mt-3 whitespace-pre-wrap leading-6 text-[#3d4f57]">{line.description}</p>
+                    <p className="mt-3 whitespace-pre-wrap leading-6 text-[#3d4f57]">
+                      <BoldText text={line.description} strongClassName="font-bold text-[#1f2d33]" />
+                    </p>
                   ) : null}
                 </div>
                 <p className="text-right">{line.quantity}</p>

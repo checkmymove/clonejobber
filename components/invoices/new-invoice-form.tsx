@@ -8,6 +8,7 @@ import { ClientSelect } from "@/components/funnel/client-select";
 import { StickySaveBar } from "@/components/forms/sticky-save-bar";
 import { TotalsEditor } from "@/components/funnel/totals-editor";
 import { formatPounds, padMoney } from "@/lib/format";
+import { BoldTextArea } from "@/components/bold-text";
 import {
   CheckCircle,
   ChevronDown,
@@ -329,16 +330,13 @@ export function NewInvoiceForm({
                     </div>
                   </label>
                 </div>
-                <textarea
-                  aria-label="Description"
-                  placeholder="Description"
+                <BoldTextArea
+                  ariaLabel="Description"
                   value={line.description}
-                  onChange={(event) =>
-                    setLines((rows) =>
-                      rows.map((row) => (row.id === line.id ? { ...row, description: event.target.value } : row)),
-                    )
+                  onChange={(description) =>
+                    setLines((rows) => rows.map((row) => (row.id === line.id ? { ...row, description } : row)))
                   }
-                  className={`min-h-[88px] w-full resize-y rounded-lg border ${line} px-3 py-2 text-[15px] ${ink} outline-none ${ph}`}
+                  editorClassName="min-h-[88px]"
                 />
                 <button type="button" className="text-sm font-semibold underline" style={{ color: green }}>
                   Add a service date

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BoldText } from "@/components/bold-text-view";
 import { DEPOSIT_NOTE } from "@/lib/funnel/deposit";
 import type { ReactNode } from "react";
 import { Card } from "@/components/ui";
@@ -126,7 +127,7 @@ export function LineItemsTable({ lines }: { lines: ParsedLine[] }) {
                 <p className="font-bold text-ink">{line.name}</p>
                 {line.description ? (
                   <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap text-ink-soft">
-                    {line.description}
+                    <BoldText text={line.description} />
                   </p>
                 ) : null}
               </td>

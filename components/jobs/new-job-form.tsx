@@ -15,7 +15,7 @@ import { ClientSelect } from "@/components/funnel/client-select";
 import { StickySaveBar } from "@/components/forms/sticky-save-bar";
 import { TotalsEditor } from "@/components/funnel/totals-editor";
 import { ServiceNameField } from "@/components/funnel/service-name-field";
-import { AutoGrowTextarea } from "@/components/auto-grow-textarea";
+import { BoldTextArea } from "@/components/bold-text";
 import type { CatalogItem } from "@/components/quotes/quote-inline-cards";
 import { formatPounds, padMoney } from "@/lib/format";
 import { isPackingVisit } from "@/lib/jobs/visit-kinds";
@@ -386,16 +386,13 @@ export function NewJobForm({
                     <MoreHorizontal size={18} />
                   </button>
                 </div>
-                <AutoGrowTextarea
-                  aria-label="Description"
-                  placeholder="Description"
+                <BoldTextArea
+                  ariaLabel="Description"
                   value={line.description}
-                  onChange={(event) =>
-                    setLines((rows) =>
-                      rows.map((row) => (row.id === line.id ? { ...row, description: event.target.value } : row)),
-                    )
+                  onChange={(description) =>
+                    setLines((rows) => rows.map((row) => (row.id === line.id ? { ...row, description } : row)))
                   }
-                  className={`w-full rounded-lg border ${line} px-3 py-2 text-[15px] leading-6 ${ink} outline-none ${ph}`}
+                  editorClassName="min-h-[88px]"
                 />
               </div>
             );

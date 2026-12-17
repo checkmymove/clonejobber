@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import { LOGO_PNG_BASE64 } from "./logo";
+import { boldSegments } from "../bold-text";
 
 /**
  * Quote / job / invoice PDF in the layout of Jobber's "Print or Save PDF":
@@ -115,6 +116,86 @@ type Ctx = {
   page: PDFPage;
   y: number;
 };
+
+type Run = { text: string; bold: boolean };
+
+/**
+ * Like wrapText, for a line description whose "**bold**" runs are drawn in the bold
+ * font: each output line is a list of runs, measured with the font each run uses.
+ */
+function wrapBoldText(value: string, ctx: Ctx, size: number, width: number): Run[][] {
+  const fontOf = (bold: boolean) => (bold ? ctx.bold : ctx.regular);
+  const measure = (runs: Run[]) => runs.reduce((w, r) => w + fontOf(r.bold).widthOfTextAtSize(r.text, size), 0);
+  const space = ctx.regular.widthOfTextAtSize(" ", size);
+  const out: Run[][] = [];
+  for (const paragraph of value.replace(/\r/g, "").split("\n")) {
+    // Words, each made of runs: "**4 hours**," is the bold "hours" plus a plain ",".
+    const words: Run[][] = [];
+    let word: Run[] = [];
+    for (const seg of boldSegments(paragraph)) {
+      for (const part of pdfSafe(seg.text).split(/(\s+)/)) {
+        if (!part) continue;
+        if (/^\s+$/.test(part)) {
+          if (word.length) words.push(word);
+          word = [];
+        } else word.push({ text: part, bold: seg.bold });
+      }
+    }
+    if (word.length) words.push(word);
+    if (!words.length) {
+      out.push([]);
+      continue;
+    }
+    let line: Run[] = [];
+    let lineWidth = 0;
+    const pushRun = (r: Run) => {
+      const last = line[line.length - 1];
+      if (last && last.bold === r.bold) last.text += r.text;
+      else line.push({ ...r });
+    };
+    for (const w of words) {
+      const ww = measure(w);
+      if (line.length && lineWidth + space + ww <= width) {
+        pushRun({ text: " ", bold: false });
+        w.forEach(pushRun);
+        lineWidth += space + ww;
+        continue;
+      }
+      if (line.length) out.push(line);
+      line = [];
+      lineWidth = 0;
+      if (ww <= width) {
+        w.forEach(pushRun);
+        lineWidth = ww;
+        continue;
+      }
+      // A single word wider than the column is broken by characters.
+      for (const r of w) {
+        for (const ch of r.text) {
+          const cw = fontOf(r.bold).widthOfTextAtSize(ch, size);
+          if (lineWidth + cw > width && line.length) {
+            out.push(line);
+            line = [];
+            lineWidth = 0;
+          }
+          pushRun({ text: ch, bold: r.bold });
+          lineWidth += cw;
+        }
+      }
+    }
+    out.push(line);
+  }
+  while (out.length && !out[out.length - 1].length) out.pop();
+  return out;
+}
+
+function drawRuns(ctx: Ctx, runs: Run[], x: number, y: number, size: number) {
+  let cx = x;
+  for (const r of runs) {
+    text(ctx, r.text, cx, y, size, { bold: r.bold });
+    cx += (r.bold ? ctx.bold : ctx.regular).widthOfTextAtSize(pdfSafe(r.text), size);
+  }
+}
 
 function text(ctx: Ctx, value: string, x: number, y: number, size: number, opts: { bold?: boolean; color?: ReturnType<typeof rgb>; align?: "left" | "right" } = {}) {
   const font = opts.bold ? ctx.bold : ctx.regular;
@@ -241,7 +322,7 @@ function drawLines(ctx: Ctx) {
   const descCol = cols[1];
   for (const line of doc.lines) {
     const names = wrapText(line.name, ctx.regular, 9, cols[0].width);
-    const desc = wrapText(line.description, ctx.regular, 9, descCol.width);
+    const desc = wrapBoldText(line.description, ctx, 9, descCol.width);
     const rows = Math.max(names.length, desc.length, 1);
     ensure(ctx, 14, () => drawTableHeader(ctx, cols));
     const firstY = ctx.y;
@@ -253,7 +334,7 @@ function drawLines(ctx: Ctx) {
     for (let i = 0; i < rows; i++) {
       ensure(ctx, 12, () => drawTableHeader(ctx, cols));
       if (names[i]) text(ctx, names[i], cols[0].x, ctx.y, 9);
-      if (desc[i]) text(ctx, desc[i], descCol.x, ctx.y, 9);
+      if (desc[i]?.length) drawRuns(ctx, desc[i], descCol.x, ctx.y, 9);
       ctx.y -= 11.5;
     }
     ctx.y -= 8;

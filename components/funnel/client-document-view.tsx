@@ -3,6 +3,7 @@ import { FileDown } from "lucide-react";
 import { formatGBP } from "@/lib/format";
 import type { ParsedLine } from "@/lib/funnel/money";
 import { Card } from "@/components/ui";
+import { BoldText } from "@/components/bold-text-view";
 
 export type ClientDocRow = { label: string; value: ReactNode; strong?: boolean };
 
@@ -115,7 +116,9 @@ export function ClientDocumentView({
                     <td className="py-3 pr-4">
                       <p className="font-bold text-ink">{line.name}</p>
                       {line.description ? (
-                        <p className="mt-1 whitespace-pre-wrap text-ink">{line.description}</p>
+                        <p className="mt-1 whitespace-pre-wrap text-ink">
+                          <BoldText text={line.description} />
+                        </p>
                       ) : null}
                     </td>
                     <td data-label="Qty" className="py-3 pr-4 text-right text-ink">{line.quantity}</td>

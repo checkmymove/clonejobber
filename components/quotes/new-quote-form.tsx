@@ -9,6 +9,7 @@ import { ServiceNameField } from "@/components/funnel/service-name-field";
 import { RouteEstimateLive } from "@/components/funnel/route-estimate-live";
 import type { CatalogItem } from "@/components/quotes/quote-inline-cards";
 import { TimeField, toTime24 } from "@/components/time-field";
+import { BoldTextArea } from "@/components/bold-text";
 import { SendDialog, useSendDialog } from "@/components/funnel/send-dialog";
 import {
   createQuote,
@@ -429,19 +430,16 @@ export function NewQuoteForm({
                     </div>
                   </label>
                 </div>
-                <label className="block">
+                <div>
                   <span className={label}>Service summary</span>
-                  <textarea
-                    aria-label="Service summary"
+                  <BoldTextArea
+                    ariaLabel="Service summary"
                     value={line.description}
-                    onChange={(e) =>
-                      setLines((rows) =>
-                        rows.map((row) => (row.id === line.id ? { ...row, description: e.target.value } : row)),
-                      )
+                    onChange={(description) =>
+                      setLines((rows) => rows.map((row) => (row.id === line.id ? { ...row, description } : row)))
                     }
-                    className={`min-h-[180px] w-full resize-y rounded-lg border ${line} px-3 py-2 text-[15px] leading-6 ${ink} outline-none focus:border-[#388623] focus:ring-2 focus:ring-[#388623]/20`}
                   />
-                </label>
+                </div>
               </div>
             );
           })}
