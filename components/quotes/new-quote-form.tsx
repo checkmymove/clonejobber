@@ -205,6 +205,18 @@ export function NewQuoteForm({
   );
 
   async function submit(followUp?: "send" | "job") {
+    try {
+      await submitOnce(followUp);
+    } catch (err) {
+      // Redirects after a save are thrown on purpose; anything else is a failed request.
+      if (err && typeof err === "object" && String((err as { digest?: string }).digest ?? "").startsWith("NEXT_")) throw err;
+      console.error("Save failed", err);
+      setPending(false);
+      setError("Could not save: the server returned an error. Press Save again; if it keeps failing, reload the page.");
+    }
+  }
+
+  async function submitOnce(followUp?: "send" | "job") {
     setError("");
     setPending(true);
     const payload = {

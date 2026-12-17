@@ -86,8 +86,25 @@ export function InlineEditCard({
   async function save() {
     setPending(true);
     setError("");
-    const result = await onSave();
-    setPending(false);
+    let result: Awaited<ReturnType<typeof onSave>>;
+    try {
+      // A failed or lost request must not leave Save disabled with no message.
+      result = await Promise.race([
+        onSave(),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 30_000)),
+      ]);
+    } catch (err) {
+      const timedOut = err instanceof Error && err.message === "timeout";
+      setError(
+        timedOut
+          ? "The server did not answer in 30 seconds. Check your connection and press Save again."
+          : "Could not save: the server returned an error. Press Save again; if it keeps failing, reload the page.",
+      );
+      console.error("Save failed", err);
+      return;
+    } finally {
+      setPending(false);
+    }
     if (!result.ok) {
       setError(result.message || Object.values(result.errors ?? {})[0] || "Could not save.");
       return;
