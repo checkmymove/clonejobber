@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getCompanyName } from "@/lib/company";
-import { formatDateNumericLondon } from "@/lib/format";
+import { formatDateNumericLondon, formatGBP } from "@/lib/format";
 import { isUuid } from "@/lib/funnel/validation";
 import { getJobDetail, type JobVisit } from "@/lib/jobs/queries";
 import { ClientDocumentView } from "@/components/funnel/client-document-view";
@@ -27,8 +27,9 @@ export default async function PublicJobPage({ params }: { params: Promise<{ id: 
   return (
     <ClientDocumentView
       companyName={companyName}
-      heading={`Job #${job.number}`}
-      title={job.title}
+      // Job number and title (e.g. Driver + Helper) are internal; the lines already describe the job.
+      heading=""
+      title=""
       status={
         job.status === "done"
           ? { label: "Completed", dot: "bg-emerald-500", badge: "bg-emerald-50 text-emerald-800" }
@@ -36,7 +37,7 @@ export default async function PublicJobPage({ params }: { params: Promise<{ id: 
             ? { label: "Booked", dot: "bg-emerald-500", badge: "bg-emerald-50 text-emerald-800" }
             : { label: "To be scheduled", dot: "bg-amber-400", badge: "bg-amber-50 text-amber-900" }
       }
-      clientName={job.client_name}
+      clientName={`Client - ${job.client_name}`}
       clientLines={[job.client_address, job.client_phone]}
       facts={[
         { label: "Collection", value: job.pickup_address || "—" },
@@ -45,7 +46,9 @@ export default async function PublicJobPage({ params }: { params: Promise<{ id: 
       ]}
       lines={job.lines}
       showPrices={false}
-      totals={[]}
+      // The job value approved on the quote, bottom right of the page.
+      totals={[{ label: "Total", value: formatGBP(job.total), strong: true }]}
+      totalsLast
       pdfHref={`/j/${job.id}/pdf`}
       afterFacts={
         <RouteEstimateCard

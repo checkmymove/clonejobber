@@ -25,6 +25,7 @@ export function ClientDocumentView({
   totals,
   pdfHref,
   afterFacts,
+  totalsLast = false,
   children,
 }: {
   companyName: string;
@@ -40,8 +41,24 @@ export function ClientDocumentView({
   pdfHref: string;
   /** Right under the client and Collection / Delivery block (the job's Route estimate). */
   afterFacts?: ReactNode;
+  /** Totals at the very end of the card, after the extra sections (the job's value). */
+  totalsLast?: boolean;
   children?: ReactNode;
 }) {
+  const totalsBlock = totals.length ? (
+    <dl className="ml-auto mt-4 w-full max-w-[320px] border-t-2 border-line pt-2 text-[15px]">
+      {totals.map((row) => (
+        <div
+          key={row.label}
+          className={`flex justify-between gap-6 py-2 ${row.strong ? "font-extrabold text-ink" : "text-ink-soft"}`}
+        >
+          <dt>{row.label}</dt>
+          <dd className="text-ink">{row.value}</dd>
+        </div>
+      ))}
+    </dl>
+  ) : null;
+
   return (
     <div className="min-h-dvh bg-cream">
       <header className="border-b border-line bg-[#f6f5f1]">
@@ -65,9 +82,9 @@ export function ClientDocumentView({
         <Card className="p-6 sm:p-8">
           <div className="grid grid-cols-1 gap-6 border-b-2 border-line pb-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <div className="space-y-1">
-              <p className="text-[15px] text-ink-soft">{heading}</p>
+              {heading ? <p className="text-[15px] text-ink-soft">{heading}</p> : null}
               {title ? <p className="text-[17px] font-bold text-ink">{title}</p> : null}
-              <p className="pt-1 text-[17px] font-bold text-ink">{clientName}</p>
+              <p className={`${heading || title ? "pt-1 " : ""}text-[17px] font-bold text-ink`}>{clientName}</p>
               {clientLines.filter(Boolean).map((line) => (
                 <p key={line} className="text-[15px] text-ink">
                   {line}
@@ -134,21 +151,11 @@ export function ClientDocumentView({
             </table>
           </div>
 
-          {totals.length ? (
-            <dl className="ml-auto mt-4 w-full max-w-[320px] border-t-2 border-line pt-2 text-[15px]">
-              {totals.map((row) => (
-                <div
-                  key={row.label}
-                  className={`flex justify-between gap-6 py-2 ${row.strong ? "font-extrabold text-ink" : "text-ink-soft"}`}
-                >
-                  <dt>{row.label}</dt>
-                  <dd className="text-ink">{row.value}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : null}
+          {totalsLast ? null : totalsBlock}
 
           {children}
+
+          {totalsLast ? totalsBlock : null}
         </Card>
       </div>
     </div>

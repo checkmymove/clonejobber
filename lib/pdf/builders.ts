@@ -4,7 +4,8 @@ import { COMPANY_SLUG } from "@/lib/company";
 import { formatDateNumericLondon, todayLondonInput } from "@/lib/format";
 import { getInvoiceDetail } from "@/lib/invoices/queries";
 import { deriveInvoiceStatus } from "@/lib/invoices/status";
-import { getJobDetail } from "@/lib/jobs/queries";
+import { getJobDetail, getJobTerms } from "@/lib/jobs/queries";
+import { QUOTE_TERMS } from "@/lib/quotes/terms";
 import { getQuoteDetail } from "@/lib/quotes/queries";
 import { getPaymentDetail } from "@/lib/payments/queries";
 import { paymentMethodLabel } from "@/lib/payments/constants";
@@ -79,7 +80,7 @@ export async function buildQuotePdf(quoteId: string): Promise<BuiltPdf | null> {
 export async function buildJobPdf(jobId: string): Promise<BuiltPdf | null> {
   const j = await getJobDetail(jobId);
   if (!j) return null;
-  const company = await companyName();
+  const [company, terms] = await Promise.all([companyName(), getJobTerms(j.instructions, j.quote_id, QUOTE_TERMS)]);
   const dated = j.visits
     .filter((v) => v.visit_date && !v.later)
     .map((v) => v.visit_date as string)
@@ -109,6 +110,7 @@ export async function buildJobPdf(jobId: string): Promise<BuiltPdf | null> {
     ]
       .filter((line, index, all) => line || (index > 0 && all[index - 1]))
       .join("\n"),
+    appendix: terms.trim() ? { title: "Terms and conditions", body: terms } : undefined,
   });
   return { bytes, fileName: pdfFileName("Job", j.client_name), companyId: company.id };
 }
