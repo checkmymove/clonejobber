@@ -125,14 +125,14 @@ export default async function DashboardPage({
       headline: formatGBPShort(banks.reduce((n, b) => n + b.amount, 0)),
       status: "Received, last 30 days",
       href: "/pagamentos?method=bank_transfer&range=30d",
-      lines: banks
-        .filter((b) => b.account_id)
-        .map((b) => ({
-          text: accountLabel(b),
-          count: b.count,
-          amount: formatGBPShort(b.amount),
-          href: `/pagamentos?method=account:${b.account_id}&range=30d`,
-        })),
+      // One row per bank account, then "No account" when some transfers name none (as Finance shows).
+      lines: banks.map((b) => ({
+        text: b.account_id ? accountLabel(b) : "No account",
+        count: b.count,
+        amount: formatGBPShort(b.amount),
+        href: `/pagamentos?method=${b.account_id ? `account:${b.account_id}` : "none:bank_transfer"}&range=30d`,
+        tone: b.account_id ? undefined : ("danger" as const),
+      })),
     },
   ];
 

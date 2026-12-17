@@ -60,7 +60,13 @@ export async function getDashboard(companySlug: string) {
   const requests = tally(requestRows, (r) => requestListStatus(r));
   requests.overdue = { n: requestRows.filter((r) => isRequestOverdue(r, today)).length, total: 0 };
   const quotes = quoteFilterTally(quoteRows);
-  const jobs = tally(jobRows, (j) => j.list_status, (j) => j.total);
+  // As the Jobs list: a job that already has an invoice has moved on to Invoices, so it no
+  // longer counts under a job status (Active, below, still counts it, as the list does).
+  const jobs = tally(
+    jobRows.filter((j) => j.invoice_count === 0),
+    (j) => j.list_status,
+    (j) => j.total,
+  );
   const activeJobs = jobRows.filter((j) => j.list_status !== "archived");
   jobs.active = { n: activeJobs.length, total: activeJobs.reduce((s, j) => s + j.total, 0) };
   const invoices = tally(invoiceRows, (i) => i.list_status, (i) => i.balance);
