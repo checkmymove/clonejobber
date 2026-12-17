@@ -11,6 +11,21 @@ export const DATE_RANGE_PRESETS = [
   { value: "12m", label: "Last 12 months" },
 ] as const;
 
+/** Timesheets' Date filter: no choice is the week with its arrows, as before. */
+export const TIMESHEET_RANGE_PRESETS = [
+  { value: "today", label: "Today" },
+  { value: "yesterday", label: "Yesterday" },
+  { value: "7d", label: "Last 7 days" },
+  { value: "14d", label: "Last 14 days" },
+  { value: "30d", label: "Last 30 days" },
+  { value: "month", label: "This month" },
+  { value: "last_month", label: "Last month" },
+] as const;
+
+const LABELS: Record<string, string> = Object.fromEntries(
+  [...DATE_RANGE_PRESETS, ...TIMESHEET_RANGE_PRESETS].map((p) => [p.value, p.label]),
+);
+
 /** The Payments tab's Date filter, as it was before Finance. */
 export const PAYMENT_RANGE_OPTIONS = [
   { value: "30d", label: "Last 30 days" },
@@ -47,6 +62,14 @@ export function rangeBounds(
 ): [string, string] | null {
   const [y, m] = today.split("-").map(Number);
   switch (range) {
+    case "today":
+      return [today, today];
+    case "yesterday":
+      return [shift(today, -1), shift(today, -1)];
+    case "7d":
+      return [shift(today, -6), today];
+    case "14d":
+      return [shift(today, -13), today];
     case "last_week": {
       // Monday to Sunday of the week before this one.
       const weekday = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;
@@ -95,11 +118,18 @@ export function rangeLabel(range: string | undefined, custom: { from?: string; t
     if (to) return `Until ${to}`;
     return "All";
   }
-  return DATE_RANGE_PRESETS.find((p) => p.value === range)?.label ?? "All";
+  return (range && LABELS[range]) || "All";
 }
 
 /** Previous period of the same length, for the trend next to a total. */
 export function previousBounds(bounds: [string, string]): [string, string] {
   const days = Math.round((Date.parse(`${bounds[1]}T12:00:00Z`) - Date.parse(`${bounds[0]}T12:00:00Z`)) / 86_400_000) + 1;
   return [shift(bounds[0], -days), shift(bounds[0], -1)];
+}
+
+/** Every day from `from` to `to`, both included (empty when to < from). */
+export function daysBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to && out.length < 4000; d = shift(d, 1)) out.push(d);
+  return out;
 }

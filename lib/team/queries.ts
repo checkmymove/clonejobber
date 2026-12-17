@@ -6,6 +6,7 @@ import { extractPostcode } from "@/lib/geo/postcode";
 import { estimateRoutes } from "@/lib/geo/route";
 import type { RouteEstimate } from "@/lib/geo/route-math";
 import { isIsoDate, weekDays } from "@/lib/schedule/dates";
+import { daysBetween } from "@/lib/finance/ranges";
 import { getScheduleBundle } from "@/lib/schedule/queries";
 import { getExtraRouteStops } from "@/lib/requests/queries";
 import { KIND_META, type ScheduleKind } from "@/lib/schedule/types";
@@ -479,8 +480,18 @@ export async function getTimesheetWeek(
   companySlug: string,
   day: string,
 ): Promise<{ days: string[]; entries: TimesheetEntry[]; team: TeamMember[] }> {
-  const now = new Date();
   const days = weekDays(day);
+  return getTimesheetRange(companySlug, days[0], days[6]);
+}
+
+/** Timesheets page: every entry started between two London days (both included). */
+export async function getTimesheetRange(
+  companySlug: string,
+  from: string,
+  to: string,
+): Promise<{ days: string[]; entries: TimesheetEntry[]; team: TeamMember[] }> {
+  const now = new Date();
+  const days = daysBetween(from, to);
   const [team, rows] = await Promise.all([
     listTeam(companySlug),
     sql<(Omit<TimesheetEntry, "seconds" | "price" | "day"> & { day: string | Date })[]>`
@@ -494,7 +505,7 @@ export async function getTimesheetWeek(
       left join jobs j on j.id = t.job_id
       left join clients c on c.id = j.client_id
       where co.slug = ${companySlug}
-        and (t.started_at at time zone 'Europe/London')::date between ${days[0]}::date and ${days[6]}::date
+        and (t.started_at at time zone 'Europe/London')::date between ${from}::date and ${to}::date
       order by t.started_at desc
     `,
   ]);

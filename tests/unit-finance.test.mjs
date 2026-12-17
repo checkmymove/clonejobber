@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { previousBounds, rangeBounds, rangeLabel } from "../.testbuild/finance/ranges.js";
+import { daysBetween, previousBounds, rangeBounds, rangeLabel } from "../.testbuild/finance/ranges.js";
 import {
   PAYMENT_METHODS,
   accountError,
@@ -24,6 +24,16 @@ describe("finance date ranges (Jobber Payouts presets)", () => {
     assert.deepEqual(rangeBounds("last_month", "2026-01-10"), ["2025-12-01", "2025-12-31"]);
     assert.equal(rangeBounds("", today), null);
     assert.equal(rangeBounds("nonsense", today), null);
+  });
+  it("Timesheets presets: today, yesterday, last 7 and 14 days", () => {
+    assert.deepEqual(rangeBounds("today", today), [today, today]);
+    assert.deepEqual(rangeBounds("yesterday", "2026-12-01"), ["2026-11-30", "2026-11-30"]);
+    assert.deepEqual(rangeBounds("7d", today), ["2026-12-11", "2026-12-17"]);
+    assert.deepEqual(rangeBounds("14d", today), ["2026-12-04", "2026-12-17"]);
+    assert.equal(rangeLabel("14d"), "Last 14 days");
+    assert.equal(rangeLabel("yesterday"), "Yesterday");
+    assert.deepEqual(daysBetween("2026-12-30", "2027-01-02"), ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
+    assert.deepEqual(daysBetween("2026-12-02", "2026-12-01"), []);
   });
   it("last week from a Monday and a Sunday", () => {
     assert.deepEqual(rangeBounds("last_week", "2026-12-14"), ["2026-12-07", "2026-12-13"]);
