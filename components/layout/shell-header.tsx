@@ -75,3 +75,20 @@ export function ShellPageHeader({
     </div>
   );
 }
+
+/**
+ * Any page header that should stay in view while the page scrolls (Finance: title, buttons
+ * and tabs). It becomes the second row of the top bar on every screen size, under the
+ * search; until the shell has mounted it renders in place.
+ */
+export function ShellHeaderBar({ children }: { children: ReactNode }) {
+  const shell = useContext(ShellHeaderContext);
+  const slot = shell?.slot ?? null;
+  const register = shell?.register;
+
+  useEffect(() => {
+    if (slot && register) return register();
+  }, [slot, register]);
+
+  return slot ? createPortal(children, slot) : <div className="mb-4">{children}</div>;
+}

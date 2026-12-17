@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Landmark } from "lucide-react";
+import { ShellHeaderBar } from "@/components/layout/shell-header";
 import { cn } from "@/lib/cn";
 
 const TABS = [
@@ -8,12 +9,15 @@ const TABS = [
   { key: "expenses", label: "Expenses", href: "/despesas" },
 ] as const;
 
-/** Finance: title, Payment methods, the tab's main action, then the Payments | Expenses tabs. */
+/**
+ * Finance: title, Payment methods, the tab's main action, then the Payments | Expenses tabs.
+ * It sits in the top bar under the search, so it stays in place while the page scrolls.
+ */
 export function FinanceHeader({ tab, action }: { tab: "payments" | "expenses" | "methods"; action?: ReactNode }) {
   return (
-    <div className="mb-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold tracking-tight text-ink">Finance</h1>
+    <ShellHeaderBar>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[24px] font-bold leading-tight tracking-tight text-ink">Finance</h1>
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/pagamentos/metodos"
@@ -29,7 +33,8 @@ export function FinanceHeader({ tab, action }: { tab: "payments" | "expenses" | 
           {action}
         </div>
       </div>
-      <nav aria-label="Finance" className="flex gap-6 border-b border-line">
+      {/* The bar's bottom border is the tabs' baseline: -mb-3 cancels its padding. */}
+      <nav aria-label="Finance" className="-mb-3 flex gap-6">
         {TABS.map((t) => {
           const active = t.key === tab;
           return (
@@ -47,6 +52,6 @@ export function FinanceHeader({ tab, action }: { tab: "payments" | "expenses" | 
           );
         })}
       </nav>
-    </div>
+    </ShellHeaderBar>
   );
 }
