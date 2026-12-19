@@ -126,3 +126,69 @@ export async function loadClientProperties(clientId: string): Promise<ClientProp
   if (!companyId) return [];
   return listClientProperties(clientId, companyId);
 }
+
+export type NewPropertyInput = {
+  street1: string;
+  street2: string;
+  city: string;
+  county: string;
+  postcode: string;
+  country: string;
+};
+
+/** "Create new property" on the client card: saves a property and returns it as one address line. */
+export async function createClientProperty(
+  clientId: string,
+  input: NewPropertyInput,
+): Promise<{ ok: boolean; property?: ClientPropertyOption; errors?: Record<string, string>; message?: string }> {
+  await requireAdmin();
+  if (!isUuid(clientId)) return { ok: false, message: "Client not found." };
+  const companyId = await getCompanyId();
+  if (!companyId) return { ok: false, message: "Company not found." };
+  const v = {
+    street1: input.street1.trim(),
+    street2: input.street2.trim(),
+    city: input.city.trim(),
+    county: input.county.trim(),
+    postcode: input.postcode.trim(),
+    country: input.country.trim() || "United Kingdom",
+  };
+  const errors: Record<string, string> = {};
+  if (!v.street1 || v.street1.length > 200) errors.street1 = "Street is required";
+  if (v.street2.length > 200) errors.street2 = "Street 2 is too long";
+  if (v.city.length > 120) errors.city = "City is too long";
+  if (v.county.length > 120) errors.county = "County is too long";
+  if (!v.postcode || v.postcode.length > 20) errors.postcode = "Postal code is required";
+  if (v.country.length > 80) errors.country = "Country is too long";
+  if (Object.keys(errors).length) return { ok: false, errors, message: "Please review the highlighted fields." };
+
+  const owner = await sql`select id from clients where id = ${clientId} and company_id = ${companyId} limit 1`;
+  if (!owner[0]) return { ok: false, message: "Client not found." };
+
+  const isPrimary = await sql.begin(async (tx) => {
+    const count = await tx<{ n: number }[]>`
+      select count(*)::int as n from client_addresses where client_id = ${clientId}`;
+    const first = count[0].n === 0;
+    await tx`
+      insert into client_addresses
+        (client_id, label, address_line, street_2, city, county, postcode, country, is_primary, is_billing)
+      values (${clientId}, 'Other', ${v.street1}, ${v.street2}, ${v.city}, ${v.county},
+              ${v.postcode}, ${v.country}, ${first}, ${first})
+    `;
+    await tx`
+      insert into activity_log (company_id, actor, action, entity, entity_id, summary)
+      values (${companyId}, 'admin', 'client.property_added', 'client', ${clientId},
+              ${`Property ${v.street1}, ${v.postcode} added`})
+    `;
+    return first;
+  });
+  revalidatePath(`/clientes/${clientId}`);
+  return {
+    ok: true,
+    property: {
+      address: [v.street1, v.street2, v.city, v.postcode].filter(Boolean).join(", "),
+      label: "Property",
+      primary: isPrimary,
+    },
+  };
+}

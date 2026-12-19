@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, MapPin, Plus } from "lucide-react";
-import { NewClientModal, type CreatedClient } from "@/components/requests/new-client-modal";
-import { loadClientProperties } from "@/lib/clients/actions";
+import { Check, ChevronDown, MapPin, Plus, X } from "lucide-react";
+import { COUNTRIES, NewClientModal, type CreatedClient } from "@/components/requests/new-client-modal";
+import { createClientProperty, loadClientProperties } from "@/lib/clients/actions";
 import type { ClientPropertyOption } from "@/lib/clients/queries";
 
 export type RichClient = {
@@ -33,6 +33,181 @@ export function clientDefaultAddress(c: RichClient) {
   return [c.address_line, c.city, c.postcode].filter(Boolean).join(", ");
 }
 
+const fieldLine = "border-[#d5dde1]";
+const fieldInk = "text-[#042b3c]";
+const fieldGroup = `h-12 w-full border-0 bg-transparent px-3 text-[15px] ${fieldInk} outline-none placeholder:text-[#667880]`;
+
+/** Jobber's "Add property" dialog: saves a property on the client and hands it back. */
+function AddPropertyModal({
+  clientId,
+  onClose,
+  onSaved,
+}: {
+  clientId: string;
+  onClose: () => void;
+  onSaved: (property: ClientPropertyOption) => void;
+}) {
+  const [street1, setStreet1] = useState("");
+  const [street2, setStreet2] = useState("");
+  const [city, setCity] = useState("");
+  const [county, setCounty] = useState("");
+  const [postcode, setPostcode] = useState("");
+  const [country, setCountry] = useState("United Kingdom");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState(false);
+
+  const save = async () => {
+    setPending(true);
+    setMessage("");
+    try {
+      const res = await createClientProperty(clientId, { street1, street2, city, county, postcode, country });
+      if (!res.ok || !res.property) {
+        setErrors(res.errors ?? {});
+        setMessage(res.message ?? "Could not save the property.");
+        return;
+      }
+      onSaved(res.property);
+    } catch {
+      setMessage("Could not save the property: the server returned an error. Try again.");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const err = (key: string) =>
+    errors[key] ? <p className="px-3 pb-1.5 text-[13px] font-semibold text-[#d34545]">{errors[key]}</p> : null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Add property"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      // The dialog sits inside the quote/job/invoice form: Enter saves the property, not that form.
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") {
+          e.preventDefault();
+          if (!pending) void save();
+        }
+        if (e.key === "Escape") onClose();
+      }}
+    >
+      <div className="w-full max-w-[640px] overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div className={`flex items-center justify-between border-b ${fieldLine} px-6 py-5`}>
+          <h2 className={`text-[24px] font-extrabold ${fieldInk}`}>Add property</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="grid h-10 w-10 place-items-center rounded-xl hover:bg-[#f3f5f6]"
+          >
+            <X size={22} className={fieldInk} />
+          </button>
+        </div>
+        <div className="space-y-4 px-6 py-5">
+          <div className={`overflow-hidden rounded-xl border ${fieldLine} bg-white`}>
+            <div className={`border-b ${fieldLine}`}>
+              <input
+                aria-label="Street 1"
+                placeholder="Street 1"
+                autoFocus
+                value={street1}
+                onChange={(e) => setStreet1(e.target.value)}
+                className={fieldGroup}
+              />
+              {err("street1")}
+            </div>
+            <div className={`border-b ${fieldLine}`}>
+              <input
+                aria-label="Street 2"
+                placeholder="Street 2"
+                value={street2}
+                onChange={(e) => setStreet2(e.target.value)}
+                className={fieldGroup}
+              />
+              {err("street2")}
+            </div>
+            <div className={`grid grid-cols-2 border-b ${fieldLine}`}>
+              <div className={`border-r ${fieldLine}`}>
+                <input
+                  aria-label="City"
+                  placeholder="City"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  className={fieldGroup}
+                />
+                {err("city")}
+              </div>
+              <div>
+                <input
+                  aria-label="County"
+                  placeholder="County"
+                  value={county}
+                  onChange={(e) => setCounty(e.target.value)}
+                  className={fieldGroup}
+                />
+                {err("county")}
+              </div>
+            </div>
+            <div className="grid grid-cols-2">
+              <div className={`border-r ${fieldLine}`}>
+                <input
+                  aria-label="Postal code"
+                  placeholder="Postal code"
+                  value={postcode}
+                  onChange={(e) => setPostcode(e.target.value)}
+                  className={fieldGroup}
+                />
+                {err("postcode")}
+              </div>
+              <label className="flex h-12 min-w-0 items-center gap-1 pr-2">
+                <span className="min-w-0 flex-1 px-3">
+                  <span className="block text-[12px] leading-none text-[#667880]">Country</span>
+                  <select
+                    aria-label="Country"
+                    value={country}
+                    onChange={(e) => setCountry(e.target.value)}
+                    className={`mt-0.5 block h-5 w-full appearance-none truncate bg-transparent text-[14px] leading-5 outline-none ${fieldInk}`}
+                  >
+                    {COUNTRIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+                <ChevronDown size={18} className={fieldInk} aria-hidden />
+              </label>
+            </div>
+          </div>
+          {message ? <p className="text-sm font-semibold text-[#d34545]">{message}</p> : null}
+        </div>
+        <div className={`flex justify-end gap-2 border-t ${fieldLine} px-6 py-4`}>
+          <button
+            type="button"
+            onClick={onClose}
+            className={`h-11 rounded-lg border ${fieldLine} bg-white px-4 text-[15px] font-semibold ${fieldInk} hover:bg-[#f7f8f8]`}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => void save()}
+            className="h-11 rounded-lg bg-[#388623] px-4 text-[15px] font-bold text-white hover:bg-[#2f7220] disabled:opacity-60"
+          >
+            {pending ? "Saving…" : "Add Property"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** The address on the client card, clickable: lists every address the client has used. */
 function AddressPicker({
   clientId,
@@ -45,6 +220,7 @@ function AddressPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<ClientPropertyOption[] | null>(null);
+  const [adding, setAdding] = useState(false);
   const loadedFor = useRef("");
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -135,7 +311,37 @@ function AddressPicker({
               })
             )}
           </div>
+          <div className="border-t border-[#e6ebed] p-2">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setAdding(true);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-[15px] font-bold text-[#388623] hover:bg-[#f2f8f0]"
+            >
+              <Plus size={18} strokeWidth={2.6} />
+              Create new property
+            </button>
+          </div>
         </div>
+      ) : null}
+      {adding ? (
+        <AddPropertyModal
+          clientId={clientId}
+          onClose={() => setAdding(false)}
+          onSaved={(property) => {
+            setAdding(false);
+            // Saved properties come before request and job addresses, as in the list from the server.
+            setOptions((prev) => {
+              const list = prev ?? [];
+              const saved = list.filter((o) => o.label.startsWith("Property ·") || o.label === "Property");
+              const rest = list.filter((o) => !saved.includes(o));
+              return [...saved, property, ...rest];
+            });
+            onChange(property.address);
+          }}
+        />
       ) : null}
     </div>
   );

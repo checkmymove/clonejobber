@@ -6,7 +6,7 @@ import { createClientQuick, type QuickClient } from "@/lib/clients/crm-actions";
 
 const TITLES = ["No title", "Mr", "Mrs", "Ms", "Miss", "Dr"];
 
-const COUNTRIES = [
+export const COUNTRIES = [
   "United Kingdom",
   "Ireland",
   "France",
