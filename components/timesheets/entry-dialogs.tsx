@@ -21,22 +21,31 @@ export function AddEntryDialog({
   team,
   memberId: initialMember,
   date: initialDate,
+  visit,
   onClose,
 }: {
   team: Person[];
   memberId: string;
   date: string;
+  /** From a scheduled visit: its job, the visit and its window. */
+  visit?: { jobId: string; visitId: string; start: string; end: string } | null;
   onClose: () => void;
 }) {
   const router = useRouter();
+  const window0 = (() => {
+    const a = visit && FULL_CLOCK.test(visit.start) ? visit.start : "09:00";
+    const b = visit && FULL_CLOCK.test(visit.end) ? visit.end : visit && FULL_CLOCK.test(visit.start) ? "" : "17:00";
+    const diff = b ? ((minutesFromClock(b) ?? 0) - (minutesFromClock(a) ?? 0) + DAY) % DAY : 8 * 60;
+    return { start: a, end: b || clockFromMinutes(((minutesFromClock(a) ?? 0) + diff) % DAY), diff };
+  })();
   const [memberId, setMemberId] = useState(initialMember);
-  const [target, setTarget] = useState("cat:general");
-  const [visitId, setVisitId] = useState<string | null>(null);
+  const [target, setTarget] = useState(visit ? `job:${visit.jobId}` : "cat:general");
+  const [visitId, setVisitId] = useState<string | null>(visit?.visitId ?? null);
   const [date, setDate] = useState(initialDate);
-  const [start, setStart] = useState("09:00");
-  const [end, setEnd] = useState("17:00");
-  const [hours, setHours] = useState("8");
-  const [minutes, setMinutes] = useState("0");
+  const [start, setStart] = useState(window0.start);
+  const [end, setEnd] = useState(window0.end);
+  const [hours, setHours] = useState(String(Math.floor(window0.diff / 60)));
+  const [minutes, setMinutes] = useState(String(window0.diff % 60));
   const [notes, setNotes] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);

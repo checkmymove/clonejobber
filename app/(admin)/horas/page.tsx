@@ -1,11 +1,12 @@
+import Link from "next/link";
 import { DashCard } from "@/components/dashboard/kit";
 import { TimesheetBoard, type BoardPerson } from "@/components/timesheets/timesheet-board";
 import { TimesheetHeader } from "@/components/timesheets/timesheet-header";
 import { COMPANY_SLUG } from "@/lib/company";
 import { formatGBP, todayLondonInput } from "@/lib/format";
 import { addDays, isIsoDate } from "@/lib/schedule/dates";
-import { getSheetEntries, getTimesheetSettings } from "@/lib/team/timesheets";
-import { formatDuration, weekDaysFrom } from "@/lib/team/time";
+import { getScheduledVisits, getSheetEntries, getTimesheetSettings } from "@/lib/team/timesheets";
+import { formatDuration, jobRef, weekDaysFrom } from "@/lib/team/time";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,10 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
   const view: "day" | "week" = sp.view === "week" || (!sp.view && sp.week) ? "week" : "day";
   const date = [sp.date, sp.week].find((d): d is string => Boolean(d && isIsoDate(d))) ?? today;
   const days = view === "day" ? [date] : weekDaysFrom(date, settings.weekStartDay);
-  const { entries, team } = await getSheetEntries(COMPANY_SLUG, days[0], days[days.length - 1]);
+  const [{ entries, team }, visits] = await Promise.all([
+    getSheetEntries(COMPANY_SLUG, days[0], days[days.length - 1]),
+    getScheduledVisits(COMPANY_SLUG, days[0], days[days.length - 1]),
+  ]);
 
   const selectedTeam = (sp.team ?? "").split(",").filter((id) => team.some((m) => m.id === id));
   // Active people always; someone who left the team only when they logged time in this period.
@@ -44,8 +48,15 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
   );
   const people: BoardPerson[] = shown.map((m) => {
     const mine = entries.filter((e) => e.memberId === m.id);
-    return { id: m.id, name: m.name, running: mine.some((e) => !e.endedAt), entries: mine };
+    return {
+      id: m.id,
+      name: m.name,
+      running: mine.some((e) => !e.endedAt),
+      entries: mine,
+      visits: visits.filter((v) => v.memberIds.includes(m.id)),
+    };
   });
+  const unassigned = selectedTeam.length ? [] : visits.filter((v) => v.memberIds.length === 0);
   const visible = people.flatMap((p) => p.entries);
   const seconds = visible.reduce((s, e) => s + e.seconds, 0);
   const pay = visible.reduce((s, e) => s + e.price, 0);
@@ -96,6 +107,26 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
         dateHref={`/horas?view=${view}&date={date}${teamParam}`}
         dayHref="/horas?view=day&date={date}&team={team}"
       />
+
+      {unassigned.length ? (
+        <div className="mt-4 rounded-2xl border border-dashed border-line bg-card p-4">
+          <p className="text-sm font-bold text-ink">Unassigned visits · {unassigned.length}</p>
+          <p className="mb-2 text-xs text-ink-mute">Nobody is assigned yet, so they don&rsquo;t show under a person. Open the job to assign the team.</p>
+          <ul className="divide-y divide-line text-sm">
+            {unassigned.map((v) => (
+              <li key={v.visitId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <Link href={`/servicos/${v.jobId}`} className="font-semibold text-ink underline underline-offset-2 hover:text-[#1d4ed8]">
+                  {v.jobTitle} ({jobRef(v.jobNumber)})
+                </Link>
+                <span className="text-ink-soft">
+                  {v.clientName ? `${v.clientName} · ` : ""}
+                  {dayMonth.format(at(v.date))} · {v.anytime ? "Anytime" : `${v.start}${v.end ? ` - ${v.end}` : ""}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -281,3 +281,9 @@ export function isTimeCategory(value: string): value is TimeCategory {
 export function categoryLabel(value: string): string {
   return TIME_CATEGORIES.find((c) => c.key === value)?.label ?? "General";
 }
+
+/** Job number as a label: Jobber's "#837", or our own "JOB-0008" as it is. */
+export function jobRef(number: string | null | undefined): string {
+  const n = (number ?? "").trim();
+  return /^\d+$/.test(n) ? `#${n}` : n;
+}

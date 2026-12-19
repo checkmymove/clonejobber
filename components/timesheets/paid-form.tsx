@@ -9,7 +9,7 @@ import { DateSlider, DayHoursList } from "@/components/timesheets/approve-form";
 import { formatDateNumericLondon, formatGBP } from "@/lib/format";
 import { markPaidAction } from "@/lib/team/actions";
 import type { PayrollMember } from "@/lib/team/timesheets";
-import { formatHoursClock, secondsUntil } from "@/lib/team/time";
+import { formatHoursClock, jobRef, secondsUntil } from "@/lib/team/time";
 
 const card = "rounded-2xl border border-line bg-card p-5";
 
@@ -96,7 +96,7 @@ export function PaidForm({ member, today, weekStartDay }: { member: PayrollMembe
                           {e.description}
                           {e.jobId ? (
                             <Link href={`/servicos/${e.jobId}`} className="ml-1 text-xs text-[#1d4ed8] hover:underline">
-                              #{e.jobNumber}
+                              {jobRef(e.jobNumber)}
                             </Link>
                           ) : null}
                         </td>

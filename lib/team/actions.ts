@@ -9,6 +9,7 @@ import { toDateInput, todayLondonInput } from "@/lib/format";
 import {
   approvalLimit,
   isTimeCategory,
+  jobRef,
   parseEntryTiming,
   parseManualEntry,
   type DurationFormat,
@@ -552,7 +553,7 @@ export async function getEntryTargetsAction(
     order by j.created_at desc
     limit 300
   `;
-  const option = (r: (typeof rows)[number]) => ({ id: r.id, label: `${r.title} (#${r.number})`, client: r.client });
+  const option = (r: (typeof rows)[number]) => ({ id: r.id, label: `${r.title} (${jobRef(r.number)})`, client: r.client });
   return { today: rows.filter((r) => r.today).map(option), active: rows.filter((r) => !r.today).map(option) };
 }
 

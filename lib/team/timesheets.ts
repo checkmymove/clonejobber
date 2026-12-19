@@ -270,3 +270,64 @@ export async function getPayrollMember(companySlug: string, memberId: string): P
     lastPaid: last[0]?.paid_at ? new Date(last[0].paid_at).toISOString() : null,
   };
 }
+
+// ------------------------------------------------------- scheduled visits
+
+/** A visit on the schedule, shown under each assigned person even before time is logged. */
+export type ScheduledVisit = {
+  visitId: string;
+  jobId: string;
+  jobNumber: string;
+  jobTitle: string;
+  clientName: string;
+  date: string;
+  start: string;
+  end: string;
+  anytime: boolean;
+  done: boolean;
+  memberIds: string[];
+};
+
+/** Visits (not cancelled) dated between two London days, with who is assigned. */
+export async function getScheduledVisits(companySlug: string, from: string, to: string): Promise<ScheduledVisit[]> {
+  const rows = await sql<{
+    id: string;
+    job_id: string;
+    number: string;
+    title: string;
+    client: string;
+    visit_date: string | Date;
+    start_time: string;
+    end_time: string;
+    anytime: boolean;
+    status: string;
+    members: string[] | null;
+  }[]>`
+    select v.id, j.id as job_id, j.number, coalesce(nullif(j.title, ''), 'Job') as title,
+           trim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')) as client,
+           v.visit_date, v.start_time, v.end_time, v.anytime, v.status,
+           array_remove(array_agg(vm.member_id), null)::text[] as members
+    from job_visits v
+    join jobs j on j.id = v.job_id
+    join companies co on co.id = j.company_id
+    left join clients c on c.id = j.client_id
+    left join job_visit_members vm on vm.visit_id = v.id
+    where co.slug = ${companySlug} and v.status <> 'cancelled' and j.status <> 'cancelled'
+      and v.visit_date between ${from}::date and ${to}::date
+    group by v.id, j.id, c.id
+    order by v.visit_date, v.anytime desc, v.start_time
+  `;
+  return rows.map((r) => ({
+    visitId: r.id,
+    jobId: r.job_id,
+    jobNumber: r.number,
+    jobTitle: r.title,
+    clientName: r.client,
+    date: toDateInput(r.visit_date),
+    start: r.start_time,
+    end: r.end_time,
+    anytime: r.anytime || !r.start_time,
+    done: r.status === "done",
+    memberIds: r.members ?? [],
+  }));
+}
