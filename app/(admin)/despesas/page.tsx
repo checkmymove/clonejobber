@@ -5,11 +5,12 @@ import { FinanceHeader } from "@/components/finance/finance-header";
 import { FinanceFilters } from "@/components/finance/finance-filters";
 import { AddExpenseButton, ExpenseEditorHost } from "@/components/finance/expense-editor";
 import { SpendingTable } from "@/components/finance/spending-table";
-import { getCompanyId } from "@/lib/company";
+import { COMPANY_SLUG, getCompanyId } from "@/lib/company";
 import { formatGBP, todayLondonInput } from "@/lib/format";
 import { EXPENSE_METHODS, EXPENSE_TYPES, categoryLabel, methodLabel } from "@/lib/expenses/constants";
 import { listJobsForSpending, listSpending, spendingTotals, type SpendingRow } from "@/lib/finance/expenses";
 import { previousBounds, rangeBounds, rangeLabel } from "@/lib/finance/ranges";
+import { listTeam } from "@/lib/team/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -54,13 +55,14 @@ export default async function FinanceExpensesPage({ searchParams }: { searchPara
   const boxPrevious = previousBounds(boxBounds);
   const boxPeriod = listBounds ? rangeLabel(params.range, custom) : "Past 30 days";
 
-  const [listed, boxed, jobs] = companyId
+  const [listed, boxed, jobs, team] = companyId
     ? await Promise.all([
         listSpending(companyId, listBounds),
         listSpending(companyId, [boxPrevious[0], boxBounds[1]]),
         listJobsForSpending(companyId),
+        listTeam(COMPANY_SLUG),
       ])
-    : [[], [], []];
+    : [[], [], [], []];
 
   if (listed === null || boxed === null) {
     return (
@@ -179,7 +181,7 @@ export default async function FinanceExpensesPage({ searchParams }: { searchPara
         />
       )}
 
-      <ExpenseEditorHost jobs={jobs} today={today} />
+      <ExpenseEditorHost jobs={jobs} team={team.map((m) => ({ id: m.id, name: m.name }))} today={today} />
     </div>
   );
 }

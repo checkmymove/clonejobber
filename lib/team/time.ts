@@ -186,3 +186,98 @@ export function initials(name: string): string {
   const last = words.length > 1 ? words[words.length - 1][0] : "";
   return (first + last).toUpperCase();
 }
+
+// ---------------------------------------------------------------- Timesheets page
+
+export type DurationFormat = "hours_minutes" | "decimal";
+
+/** Jobber Timesheets › Settings › Display: "8h 15m" or "8.25 hrs". Zero is "-". */
+export function formatDuration(seconds: number, format: DurationFormat = "hours_minutes"): string {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s === 0) return "-";
+  if (format === "decimal") return `${(Math.round((s / 3600) * 100) / 100).toFixed(2)} hrs`;
+  const minutes = Math.floor(s / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+/** Approve timesheets and Confirm payroll show hours as a clock total: 683100 s → "189:45". */
+export function formatHoursClock(seconds: number): string {
+  const minutes = Math.floor(Math.max(0, seconds) / 60);
+  return `${Math.floor(minutes / 60)}:${pad2(minutes % 60)}`;
+}
+
+/** Jobber flags a person's day ABNORMALLY_HIGH above 9 hours (8h30 normal, 9h30 flagged). */
+export const ABNORMAL_DAY_SECONDS = 9 * 3600;
+export function isAbnormalDay(seconds: number): boolean {
+  return seconds > ABNORMAL_DAY_SECONDS;
+}
+
+/** First day of the week holding `iso`, for a week that starts on `startDay` (0 = Sunday … 6 = Saturday). */
+export function weekStartOn(iso: string, startDay: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const back = (dow - startDay + 7) % 7;
+  const t = new Date(Date.UTC(y, m - 1, d - back));
+  return t.toISOString().slice(0, 10);
+}
+
+/** The seven days of that week. */
+export function weekDaysFrom(iso: string, startDay: number): string[] {
+  const first = weekStartOn(iso, startDay);
+  const [y, m, d] = first.split("-").map(Number);
+  return Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(y, m - 1, d + i)).toISOString().slice(0, 10));
+}
+
+/** Jobber approves at most three months of hours at once, counted from the oldest day waiting. */
+export function approvalLimit(oldestDay: string): string {
+  const [y, m, d] = oldestDay.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1 + 3, d));
+  return t.toISOString().slice(0, 10);
+}
+
+/** "Approve to" when the page opens: today, or the three-month limit when hours waited longer. */
+export function defaultApproveTo(oldestDay: string | null, today: string): string {
+  if (!oldestDay) return today;
+  const limit = approvalLimit(oldestDay);
+  return limit < today ? limit : today;
+}
+
+export type DayHours = { day: string; seconds: number };
+
+/**
+ * Days listed under a week label, as Approve timesheets and payroll show them:
+ * the label is the first listed day of each week ("Nov 8").
+ */
+export function groupDaysByWeek<T extends DayHours>(days: T[], startDay: number): { week: string; days: T[] }[] {
+  const out: { week: string; days: T[] }[] = [];
+  for (const d of [...days].sort((a, b) => a.day.localeCompare(b.day))) {
+    const week = weekStartOn(d.day, startDay);
+    const last = out[out.length - 1];
+    if (last && weekStartOn(last.days[0].day, startDay) === week) last.days.push(d);
+    else out.push({ week: d.day, days: [d] });
+  }
+  return out;
+}
+
+/** Seconds of the days up to and including `until`. */
+export function secondsUntil(days: DayHours[], until: string): number {
+  return days.filter((d) => d.day <= until).reduce((s, d) => s + d.seconds, 0);
+}
+
+export const TIME_CATEGORIES = [
+  { key: "general", label: "General" },
+  { key: "travel", label: "Travel" },
+  { key: "break", label: "Break" },
+  { key: "office", label: "Office" },
+] as const;
+export type TimeCategory = (typeof TIME_CATEGORIES)[number]["key"];
+
+export function isTimeCategory(value: string): value is TimeCategory {
+  return TIME_CATEGORIES.some((c) => c.key === value);
+}
+
+export function categoryLabel(value: string): string {
+  return TIME_CATEGORIES.find((c) => c.key === value)?.label ?? "General";
+}

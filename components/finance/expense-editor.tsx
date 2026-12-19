@@ -27,6 +27,8 @@ export type EditableExpense = {
   amount: number;
   job_id: string | null;
   fixed: boolean;
+  /** Team member who paid it, reimbursed with payroll. */
+  member_id?: string | null;
 };
 
 // One dialog per page, opened from the header's Add expense or from a row of the list.
@@ -60,7 +62,15 @@ export function AddExpenseButton() {
 
 const label = "mb-1 block text-[13px] text-ink-soft";
 
-export function ExpenseEditorHost({ jobs, today }: { jobs: { id: string; label: string }[]; today: string }) {
+export function ExpenseEditorHost({
+  jobs,
+  team = [],
+  today,
+}: {
+  jobs: { id: string; label: string }[];
+  team?: { id: string; name: string }[];
+  today: string;
+}) {
   const editing = useSyncExternalStore(subscribe, () => current, () => null);
   if (!editing) return null;
   return (
@@ -68,6 +78,7 @@ export function ExpenseEditorHost({ jobs, today }: { jobs: { id: string; label: 
       key={editing === "new" ? "new" : editing.id}
       expense={editing === "new" ? null : editing}
       jobs={jobs}
+      team={team}
       today={today}
       onClose={() => openExpenseEditor(null)}
     />
@@ -77,11 +88,13 @@ export function ExpenseEditorHost({ jobs, today }: { jobs: { id: string; label: 
 function ExpenseEditor({
   expense,
   jobs,
+  team,
   today,
   onClose,
 }: {
   expense: EditableExpense | null;
   jobs: { id: string; label: string }[];
+  team: { id: string; name: string }[];
   today: string;
   onClose: () => void;
 }) {
@@ -97,6 +110,7 @@ function ExpenseEditor({
           paymentMethod: expense.method,
           jobId: expense.job_id ?? "",
           fixed: expense.fixed,
+          memberId: expense.member_id ?? "",
         }
       : {
           spentOn: today,
@@ -107,6 +121,7 @@ function ExpenseEditor({
           paymentMethod: "direct_debit",
           jobId: "",
           fixed: true,
+          memberId: "",
         },
   );
   // A new expense's Fixed tick follows its category until the user sets it.
@@ -192,6 +207,19 @@ function ExpenseEditor({
             ))}
           </select>
         </label>
+        {team.length ? (
+          <label className="block sm:col-span-2">
+            <span className={label}>Reimburse to</span>
+            <select value={draft.memberId ?? ""} onChange={(e) => patch({ memberId: e.target.value })} className={inlineField}>
+              <option value="">Nobody (paid by the business)</option>
+              {team.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} (paid it, owed back with payroll)
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <label className="block sm:col-span-2">
           <span className={label}>Description</span>
           <input

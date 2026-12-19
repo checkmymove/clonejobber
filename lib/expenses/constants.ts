@@ -66,6 +66,11 @@ export type ExpenseInput = {
   jobId: string;
   /** Fixed cost of the business. Left out (job page), an edit keeps the expense's own value. */
   fixed?: boolean;
+  /**
+   * Team member who paid it out of pocket, reimbursed with their payroll ("" = the business).
+   * Left out, an edit keeps the expense's own value.
+   */
+  memberId?: string;
 };
 
 export type ParsedExpense = {
@@ -79,6 +84,8 @@ export type ParsedExpense = {
   jobId: string | null;
   /** Null: keep what the expense has (new ones: not fixed). */
   fixed: boolean | null;
+  /** Undefined: keep what the expense has; null: paid by the business. */
+  memberId: string | null | undefined;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -104,6 +111,8 @@ export function validateExpense(
   if (input.vendor.trim().length > 120) errors.vendor = "Supplier is too long";
   const jobId = input.jobId.trim();
   if (jobId && !UUID.test(jobId)) errors.jobId = "Choose a job from the list";
+  const memberId = input.memberId?.trim();
+  if (memberId && !UUID.test(memberId)) errors.memberId = "Choose a team member";
   if (Object.keys(errors).length) return { ok: false, errors };
   return {
     ok: true,
@@ -116,6 +125,7 @@ export function validateExpense(
       paymentMethod: input.paymentMethod as ExpenseMethod,
       jobId: jobId || null,
       fixed: typeof input.fixed === "boolean" ? input.fixed : null,
+      memberId: input.memberId === undefined ? undefined : memberId || null,
     },
   };
 }

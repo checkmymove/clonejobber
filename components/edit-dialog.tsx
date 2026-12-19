@@ -16,8 +16,11 @@ export function EditDialog({
   pending,
   onSave,
   onClose,
+  footerStart,
   children,
 }: {
+  /** Left of Cancel/Save, e.g. a Delete button. */
+  footerStart?: ReactNode;
   eyebrow: string;
   title: string;
   error: string | null;
@@ -92,7 +95,8 @@ export function EditDialog({
               {error}
             </p>
           ) : null}
-          <div className="mt-5 flex justify-end gap-2">
+          <div className="mt-5 flex items-center justify-end gap-2">
+            {footerStart ? <div className="mr-auto">{footerStart}</div> : null}
             <button
               type="button"
               onClick={onClose}

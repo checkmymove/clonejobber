@@ -22,9 +22,10 @@ export type SpendingTableRow = {
   client_id: string | null;
   client_name: string | null;
   labour: { seconds: number; entries: number; people: string[] } | null;
+  member_id?: string | null;
 };
 
-/** Monday of the week holding `day`: Timesheets opens on that week. */
+/** Monday of the week holding `day`: Timesheets opens on that week (`?week=`). */
 function weekOf(day: string): string {
   const d = new Date(`${day}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
@@ -127,6 +128,7 @@ export function SpendingTable({ rows, sortHeads }: { rows: SpendingTableRow[]; s
                     amount: r.amount,
                     job_id: r.job_id,
                     fixed: r.type === "fixed",
+                    member_id: r.member_id,
                   })
                 }
               >

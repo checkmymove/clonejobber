@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   appointmentStatus,
@@ -245,4 +245,66 @@ describe("postcodes in addresses", async () => {
     assert.equal(extractPostcode("SW1A1AA"), "SW1A 1AA");
     assert.equal(extractPostcode("No postcode here"), null);
   });
+});
+
+// ------------------------------------------------- Timesheets (Jobber, 19 Dec 2026)
+import {
+  approvalLimit,
+  defaultApproveTo,
+  formatDuration,
+  formatHoursClock,
+  groupDaysByWeek,
+  isAbnormalDay,
+  secondsUntil,
+  weekDaysFrom,
+  weekStartOn,
+} from "../.testbuild/team/time.js";
+
+test("formatDuration: Jobber totals in hours and minutes or decimal hours", () => {
+  assert.equal(formatDuration(10800), "3h 0m");
+  assert.equal(formatDuration(23400), "6h 30m");
+  assert.equal(formatDuration(273), "4m");
+  assert.equal(formatDuration(0), "-");
+  assert.equal(formatDuration(29700, "decimal"), "8.25 hrs");
+});
+
+test("formatHoursClock: approval and payroll totals as h:mm", () => {
+  assert.equal(formatHoursClock(683100), "189:45");
+  assert.equal(formatHoursClock(35160), "9:46");
+  assert.equal(formatHoursClock(0), "0:00");
+});
+
+test("isAbnormalDay: over 9 hours is flagged, 8h30 is not", () => {
+  assert.equal(isAbnormalDay(30600), false);
+  assert.equal(isAbnormalDay(9 * 3600), false);
+  assert.equal(isAbnormalDay(34200), true);
+});
+
+test("weekStartOn / weekDaysFrom follow the pay period start day", () => {
+  assert.equal(weekStartOn("2026-12-19", 1), "2026-12-14");
+  assert.equal(weekStartOn("2026-12-19", 0), "2026-12-13");
+  assert.equal(weekStartOn("2026-12-14", 1), "2026-12-14");
+  assert.deepEqual(weekDaysFrom("2026-12-31", 1), [
+    "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03",
+  ]);
+});
+
+test("approval window: three months from the oldest waiting day", () => {
+  assert.equal(approvalLimit("2026-01-23"), "2026-04-23");
+  assert.equal(defaultApproveTo("2026-01-23", "2026-12-19"), "2026-04-23");
+  assert.equal(defaultApproveTo("2026-11-06", "2026-12-19"), "2026-12-19");
+  assert.equal(defaultApproveTo(null, "2026-12-19"), "2026-12-19");
+});
+
+test("groupDaysByWeek labels each week with its first listed day", () => {
+  const days = [
+    { day: "2026-11-10", seconds: 1 },
+    { day: "2026-11-06", seconds: 1 },
+    { day: "2026-11-08", seconds: 1 },
+    { day: "2026-11-17", seconds: 1 },
+  ];
+  const weeks = groupDaysByWeek(days, 0);
+  assert.deepEqual(weeks.map((w) => w.week), ["2026-11-06", "2026-11-08", "2026-11-17"]);
+  assert.deepEqual(weeks[1].days.map((d) => d.day), ["2026-11-08", "2026-11-10"]);
+  assert.equal(secondsUntil(days, "2026-11-08"), 2);
 });

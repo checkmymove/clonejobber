@@ -145,3 +145,31 @@ Fonte: separador Payouts de `/payments?tab=payouts` na conta Jobber da Moving Lo
 - Métodos fixos: bank transfer, credit/debit card, cash, cheque, PayPal, Stripe. Bank transfer e card têm contas (`payment_accounts`: nome + banco/fornecedor); cada pagamento com esses métodos grava `payments.account_id` (obrigatório enquanto houver contas activas do método). Conta com pagamentos só é arquivada, nunca apagada.
 - Payments mostra uma caixa por conta de bank transfer com o recebido no período do filtro Date (ou últimos 30 dias).
 - Expenses junta as despesas (`expenses`, com `fixed`) e o labour dos timesheets (entradas terminadas, horas × taxa, agrupadas por job e dia). Caixas Total, Fixed, Labour e Others; filtros Method e Date iguais aos do Payouts.
+
+## Timesheets completo (observado em 19 dez 2026)
+
+Fonte: conta Jobber da Moving London no Chrome do utilizador via CDP (aba nova, respostas GraphQL e HTML dos iframes Rails), só leitura. Os diálogos foram abertos e fechados com Cancel, e nada foi gravado, aprovado nem pago.
+
+**Rotas**: `/timesheets?view=day|week` (React + GraphQL), `/timesheets/approvals` (iframe `/time_sheet/approvals/injected_show`, formulário `POST /time_sheet/approvals`), `/timesheets/payroll` (iframe `/employee_costs/injected_index`, por pessoa `/employee_costs/:userId`, formulário `PUT` com "Mark Paid"). Botão **Settings** abre um painel com Display e Timers.
+
+**Day view** (`TimeSheetDayView`): data por extenso, setas, Today, Day/Week, Expand all/Collapse all e filtro "Team | All", que escolhe várias pessoas. Há um bloco recolhível por pessoa com o total do dia; o total fica verde com um ponto quando o relógio está a correr. Aberto, mostra uma tabela Title (link do job "Removal Service (#837)", cliente, "Scheduled: 9:00 - 11:00"), Notes, Start time, End time ("-" enquanto corre) e Duration, com um pin quando há localização. Por baixo ficam Clock in/Clock out, Add entry e Try Labelled Time (upsell).
+
+**Week view** (`TimeSheetWeekView` + `TimeSheetUserDetail` ao abrir): colunas Mon–Sun e Total, uma linha por pessoa com o total de cada dia e um triângulo de aviso quando o dia é `ABNORMALLY_HIGH` (8h30 normal, 9h30 sinalizado: limite acima de 9h). Aberta, mostra uma linha por job (`timeSheetEntriesByGroup.byJob`) ou categoria ("General"), com células por dia, a linha **Tracked time** e Add entry.
+
+**TimeSheetEntry**: `startAt`, `finalDuration`, `ticking`, `label` ("Cliente - Serviço"), `note`, `timeSheetCategory` (GENERAL), `payable`, `approved`, `job`, `targetItem` (Visit com janela, ou Job), `startEntryWaypoint` e `stopEntryWaypoint` (lat/lng do clock in/out na app móvel).
+
+**New time entry**: Employee, "Search jobs, assessments, or categories" (`TimesheetJobSelect`: jobs com visita do empregado nesse dia, depois jobs ativos, depois categorias, por omissão General), Start Date, Start Time 09:00, End Time 17:00, Hours 8, Minutes 0 e Notes. **Edit time entry** junta Select visit (`TimesheetJobVisitsSelect`), **Timesheet history** e Delete. O histórico (`TimeSheetAuditEvents`) regista CREATE/UPDATE com ator e `targetChanges` (start_at, duration_in_seconds, user_labour_rate…), por exemplo "Andre started the timer", "stopped the timer" e "Moving London edited · 2 changes: Duration 2h 50m → 3h 0m".
+
+**Approve timesheets**: data "Approve to" com slider, uma caixa por pessoa com checkbox, as horas até essa data (h:mm) e os dias por aprovar agrupados por semana ("Nov 8 · Sunday · 4:00"). Ao lado aparece "No logged hours awaiting approval for:". O limite é de 3 meses de cada vez ("You can approve up to 3 months at a time").
+
+**Confirm payroll**: tabela Name, Expenses, Hours (h:mm por pagar) e Status (Awaiting payment / Paid), com a linha a abrir a pessoa. A página da pessoa ("Andre Campanini's Expenses") tem Logged hours com "Paid to" e slider (abre no dia mais antigo por pagar) e a lista de dias com ícone laranja quando não aprovado. Ao lado ficam Reimbursable job expenses e o Payroll summary (Total hours). A nota diz "Unapproved hours have been included and will be automatically approved if marked paid", seguida de Mark Paid / Cancel.
+
+**Settings › Display**: Duration total format ("Hours and minutes (8h 15m)" / "Hours (8.25 hrs)") e Pay period (dia em que começa, Monday na conta). Timers: Crew control e Timer categories (upsell, ficou de fora).
+
+### Como o Job To Go modela (migração 0032)
+
+- `time_entries`: `category` (general/travel/break/office; sem job = categoria), `approved_at`, `paid_at`. A tabela `time_entry_events` é preenchida por trigger: start/stop com o nome da pessoa, create/update/approve/paid com o ator e as mudanças (duração, início, pessoa, job, visita, notas, taxa).
+- `timesheet_settings`: formato da duração e dia de início da semana/período de pagamento.
+- `expenses.member_id` e `reimbursed_at`: despesas pagas por alguém da equipa ("Reimburse to" no editor de Finance › Expenses), pagas com o payroll.
+- `/horas`: Day/Week, Expand all, filtro Team, alerta acima de 9h, Clock in em visita, job ou General, Add entry e edição com histórico e Delete. Inclui também caixas de Tracked time, Labour to pay e Awaiting approval, e a coluna Pay, que o Jobber não tem.
+- `/horas/aprovar` e `/horas/payroll[/id]` seguem o Jobber; o payroll mostra ainda Labour em £ e o total a pagar (horas × taxa + despesas).

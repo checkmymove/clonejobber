@@ -23,6 +23,7 @@ function isMissingColumn(error: unknown): boolean {
 
 function refresh(jobId?: string | null) {
   revalidatePath("/despesas");
+  revalidatePath("/horas", "layout");
   revalidatePath("/");
   revalidatePath("/relatorios");
   if (jobId) revalidatePath(`/servicos/${jobId}`);
@@ -41,20 +42,29 @@ export async function saveExpenseAction(id: string | null, input: ExpenseInput):
       const job = await sql`select 1 from jobs where id = ${e.jobId} and company_id = ${companyId}`;
       if (!job[0]) return { ok: false, errors: { jobId: "Job not found" }, message: "Job not found." };
     }
+    if (e.memberId) {
+      const member = await sql`select 1 from team_members where id = ${e.memberId} and company_id = ${companyId}`;
+      if (!member[0]) return { ok: false, errors: { memberId: "Team member not found" }, message: "Team member not found." };
+    }
+    const keepMember = e.memberId === undefined;
     if (id) {
       const rows = await sql`
         update expenses set spent_on = ${e.spentOn}, category = ${e.category}, description = ${e.description},
                vendor = ${e.vendor}, amount = ${e.amount}, payment_method = ${e.paymentMethod},
-               job_id = ${e.jobId}, fixed = coalesce(${e.fixed}::boolean, fixed), updated_at = now()
+               job_id = ${e.jobId}, fixed = coalesce(${e.fixed}::boolean, fixed),
+               member_id = case when ${keepMember} then member_id else ${e.memberId ?? null}::uuid end,
+               reimbursed_at = case when ${keepMember} or member_id is not distinct from ${e.memberId ?? null}::uuid
+                                    then reimbursed_at else null end,
+               updated_at = now()
         where id = ${id} and company_id = ${companyId}
         returning id
       `;
       if (!rows[0]) return { ok: false, message: "Expense not found." };
     } else {
       await sql`
-        insert into expenses (company_id, spent_on, category, description, vendor, amount, payment_method, job_id, fixed)
+        insert into expenses (company_id, spent_on, category, description, vendor, amount, payment_method, job_id, fixed, member_id)
         values (${companyId}, ${e.spentOn}, ${e.category}, ${e.description}, ${e.vendor}, ${e.amount},
-                ${e.paymentMethod}, ${e.jobId}, ${e.fixed ?? false})
+                ${e.paymentMethod}, ${e.jobId}, ${e.fixed ?? false}, ${e.memberId ?? null})
       `;
     }
   } catch (error) {

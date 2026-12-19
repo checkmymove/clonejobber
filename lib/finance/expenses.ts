@@ -28,6 +28,8 @@ export type SpendingRow = {
   client_name: string | null;
   /** Labour only. */
   labour: { seconds: number; entries: number; people: string[] } | null;
+  /** Expense paid by a team member, reimbursed with payroll. */
+  member_id: string | null;
 };
 
 type ExpenseDbRow = {
@@ -39,6 +41,7 @@ type ExpenseDbRow = {
   amount: number;
   payment_method: string;
   fixed: boolean;
+  member_id: string | null;
   job_id: string | null;
   job_number: string | null;
   client_id: string | null;
@@ -68,7 +71,7 @@ export async function listSpending(companyId: string, bounds: [string, string] |
   let expenses: ExpenseDbRow[];
   try {
     expenses = await sql<ExpenseDbRow[]>`
-      select e.id, e.spent_on, e.category, e.description, e.vendor, e.amount, e.payment_method, e.fixed,
+      select e.id, e.spent_on, e.category, e.description, e.vendor, e.amount, e.payment_method, e.fixed, e.member_id,
              e.job_id, j.number as job_number, c.id as client_id,
              nullif(trim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')), '') as client_name
       from expenses e
@@ -113,6 +116,7 @@ export async function listSpending(companyId: string, bounds: [string, string] |
     client_id: e.client_id,
     client_name: e.client_name,
     labour: null,
+    member_id: e.member_id,
   }));
 
   const now = new Date();
@@ -137,6 +141,7 @@ export async function listSpending(companyId: string, bounds: [string, string] |
         client_id: t.client_id,
         client_name: t.client_name,
         labour: { seconds: 0, entries: 0, people: [] },
+        member_id: null,
       } satisfies SpendingRow);
     // Same rounding as Timesheets and the job's Labour card: each entry to the penny.
     row.amount += entryPrice(seconds, t.hourly_rate);

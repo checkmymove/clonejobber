@@ -1,15 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { openPicker } from "@/components/date-field";
 import { EditDialog } from "@/components/edit-dialog";
-import { inlineField } from "@/components/inline-edit-card";
+import { inlineArea, inlineField } from "@/components/inline-edit-card";
+import { EntryHistory } from "@/components/timesheets/entry-history";
+import { EntryTargetFields, targetFromKey, targetKey } from "@/components/timesheets/entry-target";
 import { TimeField } from "@/components/time-field";
 import { formatGBP, todayLondonInput } from "@/lib/format";
 import { clockFromMinutes, minutesFromClock } from "@/lib/schedule/dates";
-import { updateTimeEntryAction } from "@/lib/team/actions";
-import type { JobLabour } from "@/lib/team/queries";
+import { deleteTimeEntryAction, getEntryHistoryAction, updateTimeEntryAction, type EntryEvent } from "@/lib/team/actions";
 import { parseHourlyRate } from "@/lib/team/member";
 import { entryPrice, roundDownToHour } from "@/lib/team/time";
 
@@ -24,14 +25,35 @@ const clock = new Intl.DateTimeFormat("en-GB", {
   hourCycle: "h23",
 });
 
-/** Edits what the Labour row shows: employee, date, start and end (or duration) and the rate behind the price. */
+/** What the dialog needs of an entry: a job page Labour row or a Timesheets row. */
+export type EditableEntry = {
+  id: string;
+  member_id: string;
+  member_name: string;
+  job_id: string | null;
+  visit_id: string | null;
+  category?: string;
+  notes: string;
+  started_at: string;
+  ended_at: string | null;
+  seconds: number;
+  hourly_rate: number;
+};
+
+/**
+ * Jobber "Edit time entry": employee, job or category and visit, date, start and end (or
+ * duration), notes, the rate behind the price, the entry's history and Delete.
+ */
 export function LabourEntryDialog({
   entry,
   team,
+  jobLabel,
   onClose,
 }: {
-  entry: JobLabour["entries"][number];
+  entry: EditableEntry;
   team: { id: string; name: string; hourly_rate?: number }[];
+  /** Label of the entry's job, shown even when that job is finished. */
+  jobLabel?: string;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -47,8 +69,21 @@ export function LabourEntryDialog({
   // Untouched times and rate are left exactly as they were clocked (seconds included).
   const [timeTouched, setTimeTouched] = useState(false);
   const [rateTouched, setRateTouched] = useState(false);
+  const [target, setTarget] = useState(() => targetKey(entry.job_id, entry.category));
+  const [visitId, setVisitId] = useState(entry.visit_id);
+  const [targetTouched, setTargetTouched] = useState(false);
+  const [notes, setNotes] = useState(entry.notes ?? "");
+  const [history, setHistory] = useState<EntryEvent[] | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void getEntryHistoryAction(entry.id).then((h) => live && setHistory(h));
+    return () => {
+      live = false;
+    };
+  }, [entry.id]);
 
   // Someone who left the team stays selectable on the entries they logged.
   const people = team.some((m) => m.id === entry.member_id)
@@ -108,6 +143,8 @@ export function LabourEntryDialog({
       memberId,
       timing: timeTouched ? { date, start, hours, minutes, keepRunning: running && !end } : null,
       hourlyRate: rateTouched ? rate : null,
+      target: targetTouched ? targetFromKey(target, visitId) : null,
+      notes: notes !== (entry.notes ?? "") ? notes : null,
     });
     setPending(false);
     if (!result.ok) return setError(result.message ?? "Could not save the entry.");
@@ -115,8 +152,35 @@ export function LabourEntryDialog({
     router.refresh();
   };
 
+  const remove = async () => {
+    if (!window.confirm("Delete this time entry?")) return;
+    setPending(true);
+    const result = await deleteTimeEntryAction(entry.id);
+    setPending(false);
+    if (!result.ok) return setError(result.message ?? "Could not delete the entry.");
+    onClose();
+    router.refresh();
+  };
+
   return (
-    <EditDialog eyebrow="Edit time entry" title={entry.member_name} error={error} pending={pending} onSave={() => void save()} onClose={onClose}>
+    <EditDialog
+      eyebrow="Edit time entry"
+      title={entry.member_name}
+      error={error}
+      pending={pending}
+      onSave={() => void save()}
+      onClose={onClose}
+      footerStart={
+        <button
+          type="button"
+          onClick={() => void remove()}
+          disabled={pending}
+          className="h-10 rounded-xl px-3 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+        >
+          Delete
+        </button>
+      }
+    >
       <div className="grid grid-cols-2 gap-3">
         <label className="col-span-2 block sm:col-span-1">
           <span className={label}>Employee</span>
@@ -141,6 +205,21 @@ export function LabourEntryDialog({
             className={inlineField}
           />
         </label>
+        <EntryTargetFields
+          memberId={memberId}
+          date={date}
+          value={target}
+          visitId={visitId}
+          currentJob={entry.job_id ? { id: entry.job_id, label: jobLabel ?? "Current job" } : null}
+          onChange={(key) => {
+            setTargetTouched(true);
+            setTarget(key);
+          }}
+          onVisitChange={(id) => {
+            setTargetTouched(true);
+            setVisitId(id);
+          }}
+        />
         <div>
           <span className={label}>Start time</span>
           <TimeField ariaLabel="Start time" value={start} onChange={(v) => setTimes(v, end)} className={inlineField} />
@@ -218,6 +297,13 @@ export function LabourEntryDialog({
         </div>
         <p className="text-xl font-extrabold text-ink">{running && !end ? "—" : formatGBP(price)}</p>
       </div>
+
+      <label className="mt-3 block">
+        <span className={label}>Notes</span>
+        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={inlineArea} />
+      </label>
+
+      <EntryHistory events={history} />
     </EditDialog>
   );
 }
