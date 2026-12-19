@@ -154,7 +154,14 @@ export default async function ServicoDetailPage({ params }: { params: Promise<{ 
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
         <JobInfoStrip
           cells={[
-            { label: "Client", value: j.client_name, icon: INFO_ICONS.client, href: `/clientes/${j.client_id}` },
+            {
+              label: "Client",
+              value: j.client_name,
+              icon: INFO_ICONS.client,
+              href: `/clientes/${j.client_id}`,
+              // The property picked on the quote or job, under the name as in Jobber.
+              note: j.property_address || undefined,
+            },
             { label: "Phone", value: client.phone, icon: INFO_ICONS.phone },
             { label: "Email", value: client.email, icon: INFO_ICONS.email },
             j.quote_number
