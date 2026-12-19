@@ -5,6 +5,7 @@ import { disconnectGmail } from "@/lib/email/actions";
 import { getGoogleConnection } from "@/lib/email/google";
 import { Card, PageHeader } from "@/components/ui";
 import { TemplatesManager } from "@/components/settings/templates-manager";
+import { SettingsTabs } from "@/components/settings/settings-tabs";
 import { listTemplates } from "@/lib/templates/queries";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,7 @@ export default async function EmailSettingsPage({
 
   return (
     <div>
+      <SettingsTabs active="/configuracoes/email" />
       <PageHeader
         title="Emails & Text Messages"
         subtitle="The Gmail account that sends, and the email and text templates for every stage, from request to payment."

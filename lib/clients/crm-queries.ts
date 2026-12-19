@@ -36,7 +36,7 @@ export interface Property {
   /** Property name ("Mum's flat"); "" when none. */
   name?: string;
   /** Values of the company's property custom fields that are set on this property. */
-  fields?: { name: string; type: string; value: string }[];
+  fields?: { name: string; type: string; value: string; unit: string }[];
   /** Contacts limited to this property (tenants, concierge…). */
   contacts?: {
     title: string;
@@ -162,11 +162,11 @@ export async function getProperties(clientId: string): Promise<Property[]> {
            a.country, a.tax_rate, a.instructions,
            a.is_primary, a.is_billing, a.latitude, a.longitude, a.created_at,
            coalesce((
-             select json_agg(json_build_object('name', f.name, 'type', f.field_type,
+             select json_agg(json_build_object('name', f.name, 'type', f.field_type, 'unit', f.unit,
                                                'value', a.custom_fields ->> f.id::text)
                              order by f.sort, f.created_at)
              from property_custom_fields f
-             where a.custom_fields ? f.id::text
+             where a.custom_fields ? f.id::text and f.archived_at is null
            ), '[]'::json) as fields,
            coalesce((
              select json_agg(json_build_object('title', pc.title, 'first_name', pc.first_name,

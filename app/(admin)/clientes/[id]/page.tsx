@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { PropertyExtrasButton } from "@/components/properties/property-extras-button";
+import { formatCustomValue, type CustomFieldType } from "@/lib/properties/custom-fields";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import {
@@ -553,6 +555,12 @@ export default async function ClientDetailPage({
                               <a href={mapLink(p)} target="_blank" rel="noreferrer" aria-label="View on map" className={ghostButton}>
                                 <MapPin size={20} />
                               </a>
+                              <PropertyExtrasButton
+                                clientId={id}
+                                propertyId={p.id}
+                                address={address}
+                                className={ghostButton}
+                              />
                               <DialogButton title="Edit property" ariaLabel="Edit property" className={ghostButton} label={<Pencil size={19} />}>
                                 <PropertyForm
                                   action={updateProperty.bind(null, id, p.id)}
@@ -595,7 +603,7 @@ export default async function ClientDetailPage({
                               <div key={`f-${f.name}`} className="grid grid-cols-[138px_1fr] gap-2 py-2 text-sm">
                                 <dt className={soft}>{f.name}</dt>
                                 <dd className={cn("whitespace-pre-wrap", text)}>
-                                  {f.type === "boolean" ? (f.value === "true" ? "Yes" : "No") : f.value}
+                                  {formatCustomValue({ field_type: f.type as CustomFieldType, unit: f.unit ?? "" }, f.value) || "—"}
                                 </dd>
                               </div>
                             ))}

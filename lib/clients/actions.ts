@@ -9,6 +9,12 @@ import { getCompanyId } from "@/lib/company";
 import { isUuid } from "@/lib/funnel/validation";
 import { listClientProperties, type ClientPropertyOption } from "@/lib/clients/queries";
 import {
+  cleanPropertyContacts,
+  normalizeCustomValue,
+  type PropertyContactInput,
+  type PropertyCustomField,
+} from "@/lib/properties/custom-fields";
+import {
   validateClientInput,
   type ClientInput,
   type Errors,
@@ -127,67 +133,6 @@ export async function loadClientProperties(clientId: string): Promise<ClientProp
   return listClientProperties(clientId, companyId);
 }
 
-export type PropertyCustomField = {
-  id: string;
-  name: string;
-  field_type: "text" | "numeric" | "boolean";
-  default_value: string;
-};
-
-/** Custom fields that apply to all properties (Jobber's "Property details"). */
-export async function loadPropertyCustomFields(): Promise<PropertyCustomField[]> {
-  await requireAdmin();
-  const companyId = await getCompanyId();
-  if (!companyId) return [];
-  return sql<PropertyCustomField[]>`
-    select id, name, field_type, default_value
-    from property_custom_fields where company_id = ${companyId}
-    order by sort, created_at
-  `;
-}
-
-/** "Add Custom Field" in the Add property dialog: a field shown on every property. */
-export async function createPropertyCustomField(input: {
-  name: string;
-  fieldType: string;
-  defaultValue: string;
-}): Promise<{ ok: boolean; field?: PropertyCustomField; errors?: Record<string, string> }> {
-  await requireAdmin();
-  const companyId = await getCompanyId();
-  if (!companyId) return { ok: false, errors: { name: "Company not found." } };
-  const name = input.name.trim();
-  const type = (["text", "numeric", "boolean"] as const).find((t) => t === input.fieldType);
-  const errors: Record<string, string> = {};
-  if (!name || name.length > 80) errors.name = "Custom field name is required";
-  if (!type) errors.fieldType = "Choose a field type";
-  let def = input.defaultValue.trim().slice(0, 500);
-  if (type === "numeric" && def && !/^-?\d+(\.\d+)?$/.test(def)) errors.defaultValue = "Enter a number";
-  if (type === "boolean") def = def === "true" ? "true" : "false";
-  if (!errors.name) {
-    const dup = await sql`
-      select 1 from property_custom_fields where company_id = ${companyId} and lower(name) = lower(${name})`;
-    if (dup[0]) errors.name = "A custom field with this name already exists";
-  }
-  if (Object.keys(errors).length) return { ok: false, errors };
-  const [field] = await sql<PropertyCustomField[]>`
-    insert into property_custom_fields (company_id, name, field_type, default_value, sort)
-    values (${companyId}, ${name}, ${type!}, ${def},
-            (select coalesce(max(sort), 0) + 1 from property_custom_fields where company_id = ${companyId}))
-    returning id, name, field_type, default_value
-  `;
-  return { ok: true, field };
-}
-
-export type NewPropertyContact = {
-  title: string;
-  firstName: string;
-  lastName: string;
-  role: string;
-  phone: string;
-  email: string;
-  isBilling: boolean;
-};
-
 export type NewPropertyInput = {
   name?: string;
   street1: string;
@@ -201,10 +146,8 @@ export type NewPropertyInput = {
   details?: string;
   /** Custom field id → value. */
   customFields?: Record<string, string>;
-  contacts?: NewPropertyContact[];
+  contacts?: PropertyContactInput[];
 };
-
-const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** "Create new property" on the client card: saves a property and returns it as one address line. */
 export async function createClientProperty(
@@ -236,36 +179,31 @@ export async function createClientProperty(
   if (v.country.length > 80) errors.country = "Country is too long";
   if (v.taxRate.length > 60) errors.taxRate = "Tax rate is too long";
   if (v.details.length > 1000) errors.details = "Details are too long";
-  const contacts = (input.contacts ?? []).slice(0, 20).map((c) => ({
-    title: c.title.trim().slice(0, 20),
-    firstName: c.firstName.trim(),
-    lastName: c.lastName.trim(),
-    role: c.role.trim(),
-    phone: c.phone.trim(),
-    email: c.email.trim(),
-    isBilling: Boolean(c.isBilling),
-  }));
-  contacts.forEach((c, i) => {
-    if (!c.firstName && !c.lastName) errors[`contacts.${i}`] = "Each contact needs a name";
-    else if (c.email && !EMAIL_OK.test(c.email)) errors[`contacts.${i}`] = `Check the email of ${c.firstName || c.lastName}`;
-    else if ([c.firstName, c.lastName, c.role, c.phone, c.email].some((x) => x.length > 120))
-      errors[`contacts.${i}`] = "Contact details are too long";
-  });
+  const cleaned = cleanPropertyContacts(input.contacts);
+  const contacts = cleaned.contacts;
+  Object.assign(errors, cleaned.errors);
   if (Object.keys(errors).length) return { ok: false, errors, message: "Please review the highlighted fields." };
 
   const owner = await sql`select id from clients where id = ${clientId} and company_id = ${companyId} limit 1`;
   if (!owner[0]) return { ok: false, message: "Client not found." };
 
   // Keep only values of this company's custom fields.
-  const defs = await sql<{ id: string; field_type: string }[]>`
-    select id, field_type from property_custom_fields where company_id = ${companyId}`;
+  const defs = await sql<Pick<PropertyCustomField, "id" | "name" | "field_type" | "options">[]>`
+    select id, name, field_type, options from property_custom_fields
+    where company_id = ${companyId} and archived_at is null`;
   const custom: Record<string, string> = {};
   for (const d of defs) {
     const raw = input.customFields?.[d.id];
     if (raw == null) continue;
-    const val = String(raw).trim().slice(0, 500);
-    if (d.field_type === "boolean") custom[d.id] = val === "true" ? "true" : "false";
-    else if (val) custom[d.id] = val;
+    const val = normalizeCustomValue(d, raw);
+    if (val === null) {
+      return {
+        ok: false,
+        errors: { [`field.${d.id}`]: d.field_type === "area" ? "Length and width must be numbers" : `Check ${d.name}` },
+        message: "Please review the highlighted fields.",
+      };
+    }
+    if (val) custom[d.id] = val;
   }
 
   const isPrimary = await sql.begin(async (tx) => {

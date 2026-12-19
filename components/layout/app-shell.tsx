@@ -66,7 +66,9 @@ const NAV_CONFIG: NavItem[] = [
   { href: "/relatorios", label: "Reports", icon: ChartColumn },
 ];
 
-const NAV_SETTINGS: NavItem[] = [{ href: "/configuracoes/email", label: "Settings", icon: Settings }];
+const NAV_SETTINGS: NavItem[] = [
+  { href: "/configuracoes/email", label: "Settings", icon: Settings, also: ["/configuracoes"] },
+];
 
 const CREATE_ITEMS = [
   { label: "Client", href: "/clientes/novo", icon: Users },
