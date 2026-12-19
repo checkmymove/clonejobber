@@ -43,6 +43,7 @@ export default async function EditCotacaoPage({
           initialCollection={q.collection}
           initialDelivery={q.delivery}
           initialPacking={q.packing}
+          initialPropertyAddress={q.property_address}
           initialDiscount={q.discount ? penceToInput(q.discount) : ""}
           initialTax={q.tax ? penceToInput(q.tax) : ""}
           initialDeposit={q.deposit ? penceToInput(q.deposit) : ""}

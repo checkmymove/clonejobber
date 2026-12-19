@@ -328,7 +328,7 @@ export default async function ServicoDetailPage({ params }: { params: Promise<{ 
           icon={<UserRound size={22} strokeWidth={1.6} className="shrink-0 text-[#1d4ed8]" aria-hidden />}
           summary={[j.client_name, client.phone, client.email].filter(Boolean).join(" • ")}
         >
-          <ClientContactCard client={client} address={j.pickup_address || j.client_address} />
+          <ClientContactCard client={client} address={j.property_address || j.pickup_address || j.client_address} />
           <FunnelHistoryCard
             clientId={j.client_id}
             requestId={j.linked_request_id}

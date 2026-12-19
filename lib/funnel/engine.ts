@@ -49,16 +49,18 @@ export async function persistQuote(
   const validUntil = input.validUntil || null;
   const moveTime = input.moveTime?.trim() ?? "";
   const inventory = input.inventory?.trim() ?? "";
+  const propertyAddress = input.propertyAddress?.trim().slice(0, 500) ?? "";
   const title = input.title.trim() || "Quote";
   const numbered = await db`select next_quote_number(${companyId}) as number`;
   const rows = await db`
     insert into quotes
       (number, company_id, client_id, request_id, status, title, message, notes,
-       valid_until, move_time, inventory, subtotal, discount, tax, deposit, total)
+       valid_until, move_time, inventory, property_address, subtotal, discount, tax, deposit, total)
     values
       (${numbered[0].number}, ${companyId}, ${input.clientId}, ${requestId},
        'draft', ${title}, ${input.message.trim()}, ${input.notes.trim()},
-       ${validUntil}, ${moveTime}, ${inventory}, ${subtotal}, ${discount}, ${tax}, ${deposit}, ${total})
+       ${validUntil}, ${moveTime}, ${inventory}, ${propertyAddress},
+       ${subtotal}, ${discount}, ${tax}, ${deposit}, ${total})
     returning id, number
   `;
   for (let i = 0; i < parsed.length; i++) {
@@ -260,18 +262,26 @@ export async function persistJob(
       .join("");
   }
 
+  let propertyAddress = input.propertyAddress?.trim().slice(0, 500) ?? "";
+  if (!propertyAddress && input.quoteId) {
+    const fromQuote = await db`select property_address from quotes where id = ${input.quoteId} limit 1`;
+    propertyAddress = fromQuote[0]?.property_address ?? "";
+  }
+
   const numbered = await db`select next_job_number(${companyId}) as number`;
   const rows = await db`
     insert into jobs
       (number, company_id, client_id, quote_id, request_id, status, title, notes,
        scheduled_date, window_start, window_end, anytime, schedule_later,
-       remind_invoice, pickup_address, delivery_address, subtotal, discount, tax, total)
+       remind_invoice, pickup_address, delivery_address, property_address,
+       subtotal, discount, tax, total)
     values
       (${numbered[0].number}, ${companyId}, ${input.clientId},
        ${input.quoteId || null}, ${input.requestId || null}, 'scheduled', ${title},
        ${input.notes.trim()}, ${scheduled}, ${windowStart}, ${windowEnd},
        ${!!first?.anytime}, ${!!first?.later}, ${input.remindInvoice},
-       ${pickup}, ${delivery}, ${subtotal}, ${discount}, ${tax}, ${total})
+       ${pickup}, ${delivery}, ${propertyAddress},
+       ${subtotal}, ${discount}, ${tax}, ${total})
     returning id
   `;
   const jobId = rows[0].id;
@@ -321,7 +331,7 @@ async function quoteToJob(
 ): Promise<ActionResult> {
   const q = await db`
     select id, company_id, client_id, request_id, number, title, notes, status,
-           archived_at, valid_until, move_time, discount, tax
+           archived_at, valid_until, move_time, discount, tax, property_address
     from quotes where id = ${quoteId}
     limit 1
     for update
@@ -359,6 +369,7 @@ async function quoteToJob(
     requestId: q[0].request_id ?? undefined,
     title: q[0].title || `Job from ${q[0].number}`,
     notes: q[0].notes,
+    propertyAddress: q[0].property_address ?? "",
     remindInvoice: true,
     discount: (q[0].discount / 100).toFixed(2),
     tax: (q[0].tax / 100).toFixed(2),
@@ -441,16 +452,27 @@ export async function persistInvoice(
   const due = isoDate(dueOnFromTerms(input.paymentTerms, issued));
   const issuedOn = isoDate(issued);
   const subject = input.subject.trim();
+  // The address picked on the job or quote follows the invoice unless another was picked.
+  const carried = await db`
+    select coalesce(
+      (select nullif(property_address, '') from jobs where id = ${input.jobId || null}),
+      (select nullif(property_address, '') from quotes where id = ${input.quoteId || null}),
+      ''
+    ) as address
+  `;
+  const propertyAddress = input.propertyAddress?.trim().slice(0, 500) || carried[0]?.address || "";
   const numbered = await db`select next_invoice_number(${companyId}) as number`;
   const rows = await db`
     insert into invoices
       (number, company_id, client_id, job_id, quote_id, status, subject, message,
-       notes, payment_terms, issued_on, due_on, subtotal, discount, tax, total, balance)
+       notes, payment_terms, issued_on, due_on, property_address,
+       subtotal, discount, tax, total, balance)
     values
       (${numbered[0].number}, ${companyId}, ${input.clientId},
        ${input.jobId || null}, ${input.quoteId || null}, 'draft', ${subject},
        ${input.message.trim()}, ${input.notes.trim()}, ${input.paymentTerms},
-       ${issuedOn}, ${due}, ${subtotal}, ${discount}, ${tax}, ${total}, ${total})
+       ${issuedOn}, ${due}, ${propertyAddress},
+       ${subtotal}, ${discount}, ${tax}, ${total}, ${total})
     returning id
   `;
   const invoiceId = rows[0].id;
@@ -478,7 +500,8 @@ export async function convertCompletedJobToInvoice(
   jobId: string,
 ): Promise<ActionResult> {
   const job = await db`
-    select id, company_id, client_id, quote_id, number, title, notes, status, discount, tax
+    select id, company_id, client_id, quote_id, number, title, notes, status, discount, tax,
+           property_address
     from jobs where id = ${jobId}
     limit 1
     for update
@@ -506,6 +529,7 @@ export async function convertCompletedJobToInvoice(
     message:
       "Thank you for your business. Please contact us with any questions regarding this invoice.",
     notes: job[0].notes,
+    propertyAddress: job[0].property_address ?? "",
     paymentTerms:
       terms[0]?.payment_terms === "custom"
         ? "due_on_receipt"
@@ -619,6 +643,7 @@ export async function updateQuoteDocument(
       valid_until = ${validUntil},
       move_time = ${moveTime},
       inventory = ${inventory},
+      property_address = coalesce(${input.propertyAddress?.trim().slice(0, 500) ?? null}, property_address),
       subtotal = ${subtotal},
       discount = ${discount},
       tax = ${tax},
@@ -685,6 +710,7 @@ export async function updateJobDocument(
       remind_invoice = ${input.remindInvoice},
       pickup_address = ${input.pickupAddress ?? rows[0].pickup_address},
       delivery_address = ${input.deliveryAddress ?? rows[0].delivery_address},
+      property_address = coalesce(${input.propertyAddress?.trim().slice(0, 500) ?? null}, property_address),
       subtotal = ${subtotal},
       discount = ${discount},
       tax = ${tax},
@@ -795,6 +821,7 @@ export async function updateInvoiceDocument(
       payment_terms = ${input.paymentTerms},
       issued_on = ${isoDate(issued)},
       due_on = ${due},
+      property_address = coalesce(${input.propertyAddress?.trim().slice(0, 500) ?? null}, property_address),
       subtotal = ${subtotal},
       discount = ${discount},
       tax = ${tax},

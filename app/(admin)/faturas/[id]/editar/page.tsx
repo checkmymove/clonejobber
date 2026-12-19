@@ -28,6 +28,7 @@ export default async function EditInvoicePage({
           jobId={inv.job_id ?? undefined}
           quoteId={inv.quote_id ?? undefined}
           initialClientId={inv.client_id}
+          initialPropertyAddress={inv.property_address}
           initialSubject={inv.subject}
           initialMessage={inv.message}
           initialNotes={inv.notes}

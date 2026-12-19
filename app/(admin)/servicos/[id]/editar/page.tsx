@@ -68,6 +68,7 @@ export default async function EditServicoPage({
           quoteId={j.quote_id ?? undefined}
           requestId={j.request_id ?? undefined}
           initialClientId={j.client_id}
+          initialPropertyAddress={j.property_address || j.pickup_address}
           initialTitle={j.title}
           initialJobNumber={j.number}
           initialNotes={j.notes}

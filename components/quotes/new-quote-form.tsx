@@ -20,7 +20,7 @@ import {
 } from "@/lib/quotes/actions";
 import { QUOTE_TERMS } from "@/lib/quotes/terms";
 import type { QuoteInventoryFile, QuotePacking, QuoteServiceChoice, QuoteStop } from "@/lib/quotes/types";
-import { ClientSelect } from "@/components/funnel/client-select";
+import { ClientSelect, clientDefaultAddress, type RichClient } from "@/components/funnel/client-select";
 import {
   PackingServiceCard,
   RemovalServiceCard,
@@ -40,7 +40,7 @@ const datePicker =
   "relative cursor-pointer pr-10 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0";
 
 type Line = { id: string; name: string; qty: string; price: string; description: string };
-type Client = { id: string; first_name: string; last_name: string; email: string };
+type Client = RichClient;
 
 export function NewQuoteForm({
   clients,
@@ -59,6 +59,7 @@ export function NewQuoteForm({
   initialCollection,
   initialDelivery,
   initialPacking,
+  initialPropertyAddress,
   initialDiscount,
   initialTax,
   initialDeposit,
@@ -86,6 +87,8 @@ export function NewQuoteForm({
   initialCollection?: QuoteStop | null;
   initialDelivery?: QuoteStop | null;
   initialPacking?: QuotePacking | null;
+  /** Address shown on the client card: the saved one, or the request's collection address. */
+  initialPropertyAddress?: string;
   initialDiscount?: string;
   initialTax?: string;
   initialDeposit?: string;
@@ -108,6 +111,14 @@ export function NewQuoteForm({
   const [collection, setCollection] = useState<QuoteStop | null>(initialCollection ?? null);
   const [delivery, setDelivery] = useState<QuoteStop | null>(initialDelivery ?? null);
   const [packing, setPacking] = useState<QuotePacking | null>(initialPacking ?? null);
+  const [propertyAddress, setPropertyAddress] = useState(
+    initialPropertyAddress ||
+      initialCollection?.address?.replace(/^—$/, "") ||
+      (() => {
+        const c = clients.find((x) => x.id === initialClientId);
+        return c ? clientDefaultAddress(c) : "";
+      })(),
+  );
   const [discount, setDiscount] = useState(initialDiscount ?? "");
   const [tax, setTax] = useState(initialTax ?? "");
   const [deposit, setDeposit] = useState(initialDeposit ?? "");
@@ -138,6 +149,8 @@ export function NewQuoteForm({
 
   async function applyClient(id: string) {
     setClientId(id);
+    const picked = clients.find((c) => c.id === id);
+    setPropertyAddress(picked ? clientDefaultAddress(picked) : "");
     if (quoteId || !id) return;
     const seq = ++loadSeq.current;
     setLoadingClient(true);
@@ -183,6 +196,10 @@ export function NewQuoteForm({
     setCollection(next.collection);
     setDelivery(next.delivery);
     setPacking(next.packing);
+    // A linked request: the card starts on its collection address, as on the request.
+    if (next.collection?.address && next.collection.address !== "—") {
+      setPropertyAddress(next.collection.address);
+    }
     setLines((rows) =>
       next.lines.map((line, i) => ({
         id: rows[i]?.id ?? `line-${i}`,
@@ -228,6 +245,7 @@ export function NewQuoteForm({
       validUntil: moveDate,
       moveTime,
       inventory,
+      propertyAddress,
       discount,
       tax,
       deposit,
@@ -285,6 +303,8 @@ export function NewQuoteForm({
         onChange={(id) => {
           void applyClient(id);
         }}
+        address={propertyAddress}
+        onAddressChange={setPropertyAddress}
         disabled={loadingClient}
       />
       {loadingClient ? (

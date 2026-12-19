@@ -119,7 +119,11 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <div className="grid min-w-0 flex-1 grid-cols-1 items-start gap-4 xl:grid-cols-2">
-          <ClientContactCard client={client} address={inv.client_address} addressLabel="Billing address" />
+          <ClientContactCard
+            client={client}
+            address={inv.property_address || inv.client_address}
+            addressLabel={inv.property_address ? "Property address" : "Billing address"}
+          />
           <FunnelHistoryCard
             clientId={inv.client_id}
             jobId={inv.job_id}

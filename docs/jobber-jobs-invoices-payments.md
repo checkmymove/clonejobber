@@ -173,3 +173,12 @@ Fonte: conta Jobber da Moving London no Chrome do utilizador via CDP (aba nova, 
 - `expenses.member_id` e `reimbursed_at`: despesas pagas por alguém da equipa ("Reimburse to" no editor de Finance › Expenses), pagas com o payroll.
 - `/horas`: Day/Week, Expand all, filtro Team, alerta acima de 9h, Clock in em visita, job ou General, Add entry e edição com histórico e Delete. Inclui também caixas de Tracked time, Labour to pay e Awaiting approval, e a coluna Pay, que o Jobber não tem.
 - `/horas/aprovar` e `/horas/payroll[/id]` seguem o Jobber; o payroll mostra ainda Labour em £ e o total a pagar (horas × taxa + despesas).
+
+## New Quote · client property (observed 2026-12-19)
+
+- "Select a client" lists each client with their property address under the name, then email · phone and an Active/Lead pill.
+- Once picked, the client card shows name, property address (underlined on hover), phone and email, plus a "…" menu: View client profile, Edit client details, **Change property**, Change client.
+- Change property swaps the address for a "Select a property" combobox listing the client's properties and "Create new property".
+- The property chosen on the quote stays on the job and the invoice made from it.
+
+Job To Go: the address on the client card is clickable and lists the client's properties, then every collection/delivery address of their requests and jobs (newest first). The pick is saved in `quotes.property_address` and copied to `jobs` and `invoices` (migration 0033). A quote made from a request still takes the request's collection address.

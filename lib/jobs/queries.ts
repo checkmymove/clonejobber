@@ -83,6 +83,8 @@ export interface JobDetail extends Omit<JobRow, "visits"> {
   client_email: string;
   client_phone: string;
   client_address: string;
+  /** Address picked on the quote (or the job) client card; "" when none was picked. */
+  property_address: string;
   lines: ParsedLine[];
   visits: JobVisit[];
   invoices: JobInvoiceRow[];
@@ -101,7 +103,7 @@ export async function listJobs(companySlug: string, q = ""): Promise<JobRow[]> {
   const rows = await sql<JobListRaw[]>`
     select j.id, j.number, j.status, j.title, j.total, j.scheduled_date,
            j.window_start, j.window_end, j.anytime,
-           coalesce(nullif(j.pickup_address, ''),
+           coalesce(nullif(j.pickup_address, ''), nullif(j.property_address, ''),
              (select concat_ws(', ', nullif(a.address_line, ''), nullif(a.city, ''), nullif(a.postcode, ''))
               from client_addresses a where a.client_id = j.client_id
               order by a.is_primary desc, a.created_at limit 1), '') as pickup_address,
@@ -150,7 +152,7 @@ export async function getJobDetail(id: string): Promise<JobDetail | null> {
   const rows = await sql<Omit<JobDetail, "lines" | "visits" | "invoices" | "list_status" | "next_visit">[]>`
     select j.id, j.number, j.status, j.title, j.total, j.scheduled_date,
            j.window_start, j.window_end, j.anytime, j.pickup_address,
-           j.delivery_address, j.client_id, j.quote_id, j.request_id,
+           j.delivery_address, j.property_address, j.client_id, j.quote_id, j.request_id,
            j.instructions, j.notes, j.remind_invoice, j.subtotal, j.discount, j.tax,
            j.created_at, j.closed_at,
            coalesce(j.request_id, q.request_id) as linked_request_id,

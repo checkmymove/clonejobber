@@ -11,7 +11,7 @@ import {
 import { useRouter } from "next/navigation";
 import { createJob, saveJobAndConvert, saveJobAndPrepareSend, updateJob } from "@/lib/jobs/actions";
 import { openSendDialog } from "@/components/funnel/send-dialog";
-import { ClientSelect } from "@/components/funnel/client-select";
+import { ClientSelect, ClientSummaryCard, clientDefaultAddress, type RichClient } from "@/components/funnel/client-select";
 import { StickySaveBar } from "@/components/forms/sticky-save-bar";
 import { TotalsEditor } from "@/components/funnel/totals-editor";
 import { ServiceNameField } from "@/components/funnel/service-name-field";
@@ -57,6 +57,7 @@ export function NewJobForm({
   requestId,
   jobId,
   initialClientId,
+  initialPropertyAddress,
   initialTitle,
   initialJobNumber,
   initialNotes,
@@ -86,7 +87,9 @@ export function NewJobForm({
   quoteCards?: React.ReactNode;
   /** Products & Services, listed when the Name box of a line is clicked. */
   catalog?: CatalogItem[];
-  clients: { id: string; first_name: string; last_name: string; email: string }[];
+  clients: RichClient[];
+  /** Address on the client card: the one picked on the quote or job, else the client's own. */
+  initialPropertyAddress?: string;
   quoteId?: string;
   requestId?: string;
   jobId?: string;
@@ -106,6 +109,17 @@ export function NewJobForm({
 }) {
   const [title] = useState(initialTitle ?? "");
   const [clientId, setClientId] = useState(initialClientId ?? "");
+  // undefined until changed here: the saved (or carried-over) address is then kept.
+  const [pickedAddress, setPickedAddress] = useState<string | undefined>(undefined);
+  const shownAddress =
+    pickedAddress ??
+    (clientId === initialClientId ? initialPropertyAddress : undefined) ??
+    "";
+  const changeClient = (id: string) => {
+    setClientId(id);
+    const c = clients.find((x) => x.id === id);
+    setPickedAddress(id === initialClientId ? undefined : c ? clientDefaultAddress(c) : "");
+  };
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [jobNumber, setJobNumber] = useState(initialJobNumber ?? "682");
@@ -198,6 +212,7 @@ export function NewJobForm({
       }));
     const payload = {
       clientId,
+      propertyAddress: pickedAddress,
       quoteId,
       requestId,
       title,
@@ -254,18 +269,27 @@ export function NewJobForm({
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)]">
         {initialClientId ? (
-          // The client comes from the quote or the saved job and can't be swapped here.
-          <div className={`rounded-lg border ${line} bg-white p-4`}>
-            <p className="text-[13px] text-[#5d6f78]">Client</p>
-            <p className={`mt-0.5 text-[17px] font-bold ${ink}`}>
-              {(() => {
-                const c = clients.find((x) => x.id === clientId);
-                return c ? `${c.first_name} ${c.last_name}`.trim() : "—";
-              })()}
-            </p>
-          </div>
+          // The client comes from the quote or the saved job and can't be swapped here;
+          // the address can, among the client's properties and request addresses.
+          (() => {
+            const c = clients.find((x) => x.id === clientId);
+            return c ? (
+              <ClientSummaryCard client={c} address={shownAddress} onAddressChange={setPickedAddress} />
+            ) : (
+              <div className={`rounded-lg border ${line} bg-white p-4`}>
+                <p className="text-[13px] text-[#5d6f78]">Client</p>
+                <p className={`mt-0.5 text-[17px] font-bold ${ink}`}>—</p>
+              </div>
+            );
+          })()
         ) : (
-          <ClientSelect clients={clients} value={clientId} onChange={setClientId} />
+          <ClientSelect
+            clients={clients}
+            value={clientId}
+            onChange={changeClient}
+            address={shownAddress}
+            onAddressChange={setPickedAddress}
+          />
         )}
         <div className="space-y-3">
           <div className="grid grid-cols-[88px_1fr] items-center gap-3">

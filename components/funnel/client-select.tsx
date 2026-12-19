@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { Check, ChevronDown, MapPin, Plus } from "lucide-react";
 import { NewClientModal, type CreatedClient } from "@/components/requests/new-client-modal";
+import { loadClientProperties } from "@/lib/clients/actions";
+import type { ClientPropertyOption } from "@/lib/clients/queries";
 
 export type RichClient = {
   id: string;
@@ -26,15 +28,131 @@ function addressLine(c: RichClient) {
   return parts.length ? parts.join(", ") : "No address on file";
 }
 
+/** The client's default address as one line ("" when none is on file). */
+export function clientDefaultAddress(c: RichClient) {
+  return [c.address_line, c.city, c.postcode].filter(Boolean).join(", ");
+}
+
+/** The address on the client card, clickable: lists every address the client has used. */
+function AddressPicker({
+  clientId,
+  value,
+  onChange,
+}: {
+  clientId: string;
+  value: string;
+  onChange: (address: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [options, setOptions] = useState<ClientPropertyOption[] | null>(null);
+  const loadedFor = useRef("");
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setOptions(null);
+    loadedFor.current = "";
+  }, [clientId]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+
+  const toggle = async () => {
+    const next = !open;
+    setOpen(next);
+    if (next && loadedFor.current !== clientId) {
+      loadedFor.current = clientId;
+      try {
+        setOptions(await loadClientProperties(clientId));
+      } catch {
+        setOptions([]);
+      }
+    }
+  };
+
+  const same = (a: string, b: string) =>
+    a.toLowerCase().replace(/[^a-z0-9]/g, "") === b.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+  return (
+    <div ref={wrapRef} className="relative mt-1.5">
+      <button
+        type="button"
+        onClick={() => void toggle()}
+        aria-expanded={open}
+        className="group flex w-full items-start gap-1.5 rounded-md text-left text-[14px] leading-5 text-[#1f2a30] hover:text-[#042b3c]"
+      >
+        <span className="min-w-0 flex-1 group-hover:underline group-hover:underline-offset-2">
+          {value || "No address on file"}
+        </span>
+        <ChevronDown
+          size={16}
+          className={`mt-0.5 shrink-0 text-[#5d6f78] transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      {open ? (
+        <div className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-xl border border-[#d5dde1] bg-white shadow-xl">
+          <p className="border-b border-[#eef2f3] px-4 py-2 text-[12px] font-semibold uppercase tracking-wide text-[#5d6f78]">
+            Select a property
+          </p>
+          <div className="max-h-[300px] overflow-y-auto">
+            {options === null ? (
+              <p className="px-4 py-4 text-sm text-[#667880]">Loading addresses…</p>
+            ) : options.length === 0 ? (
+              <p className="px-4 py-4 text-sm text-[#667880]">
+                This client has no address on file yet.
+              </p>
+            ) : (
+              options.map((o) => {
+                const active = same(o.address, value);
+                return (
+                  <button
+                    key={`${o.label}-${o.address}`}
+                    type="button"
+                    onClick={() => {
+                      onChange(o.address);
+                      setOpen(false);
+                    }}
+                    className={`flex w-full items-start gap-3 border-b border-[#eef2f3] px-4 py-3 text-left hover:bg-[#f7faf7] ${
+                      active ? "bg-[#f2f8f0]" : ""
+                    }`}
+                  >
+                    <MapPin size={16} className="mt-0.5 shrink-0 text-[#388623]" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14px] font-semibold text-[#1f2a30]">{o.address}</span>
+                      <span className="block text-[12.5px] text-[#5d6f78]">
+                        {o.label}
+                        {o.primary ? " · Primary" : ""}
+                      </span>
+                    </span>
+                    {active ? <Check size={16} className="mt-0.5 shrink-0 text-[#388623]" /> : null}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** The chosen client: name, address and contacts. Without `onChangeClient` the client is fixed. */
 export function ClientSummaryCard({
   client,
   address,
   onChangeClient,
+  onAddressChange,
 }: {
   client: RichClient;
   address?: string;
   onChangeClient?: () => void;
+  /** Makes the address clickable, to pick another of the client's addresses. */
+  onAddressChange?: (address: string) => void;
 }) {
   return (
     <div className="rounded-xl border border-[#d5dde1] bg-white px-4 py-3.5">
@@ -54,6 +172,13 @@ export function ClientSummaryCard({
           </button>
         ) : null}
       </div>
+      {onAddressChange ? (
+        <AddressPicker
+          clientId={client.id}
+          value={address || clientDefaultAddress(client)}
+          onChange={onAddressChange}
+        />
+      ) : (
       <p className="mt-1.5 text-[14px] leading-5 text-[#1f2a30]">
         {address ? (
           address
@@ -70,6 +195,7 @@ export function ClientSummaryCard({
           </>
         )}
       </p>
+      )}
       <p className="mt-1.5 text-[14px] font-semibold text-[#2e7d1b]">{client.phone || "No phone"}</p>
       <p className="text-[14px] font-semibold text-[#2e7d1b] underline underline-offset-2">{client.email}</p>
     </div>
@@ -84,6 +210,7 @@ export function ClientSelect({
   error,
   disabled,
   address,
+  onAddressChange,
 }: {
   clients: RichClient[];
   value: string;
@@ -93,6 +220,8 @@ export function ClientSelect({
   disabled?: boolean;
   /** Shown on the selected client's card instead of the address on the client record. */
   address?: string;
+  /** Makes the card's address clickable, to pick another of the client's addresses. */
+  onAddressChange?: (address: string) => void;
 }) {
   const [list, setList] = useState<RichClient[]>(clients);
   const [open, setOpen] = useState(false);
@@ -230,6 +359,7 @@ export function ClientSelect({
           <ClientSummaryCard
             client={selected}
             address={address}
+            onAddressChange={onAddressChange}
             onChangeClient={() => {
               onChange("");
               setQuery("");

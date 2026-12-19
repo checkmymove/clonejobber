@@ -4,7 +4,7 @@ import { openPicker } from "@/components/date-field";
 import { useMemo, useState } from "react";
 import { createInvoice, saveInvoiceAndMarkSent, saveInvoiceAndPrepareSend, updateInvoice } from "@/lib/invoices/actions";
 import { openSendDialog } from "@/components/funnel/send-dialog";
-import { ClientSelect } from "@/components/funnel/client-select";
+import { ClientSelect, clientDefaultAddress, type RichClient } from "@/components/funnel/client-select";
 import { StickySaveBar } from "@/components/forms/sticky-save-bar";
 import { TotalsEditor } from "@/components/funnel/totals-editor";
 import { formatPounds, padMoney } from "@/lib/format";
@@ -45,6 +45,7 @@ export function NewInvoiceForm({
   quoteId,
   invoiceId,
   initialClientId,
+  initialPropertyAddress,
   initialSubject,
   initialMessage,
   initialTerms,
@@ -56,7 +57,9 @@ export function NewInvoiceForm({
   initialTax,
   balancePaid,
 }: {
-  clients: { id: string; first_name: string; last_name: string; email: string }[];
+  clients: RichClient[];
+  /** Address on the client card: the one picked on the quote or job, else the client's own. */
+  initialPropertyAddress?: string;
   jobId?: string;
   quoteId?: string;
   invoiceId?: string;
@@ -75,6 +78,17 @@ export function NewInvoiceForm({
 }) {
   const [subject, setSubject] = useState(initialSubject ?? "Invoice from Moving London");
   const [clientId, setClientId] = useState(initialClientId ?? "");
+  // undefined until changed here: the saved (or carried-over) address is then kept.
+  const [pickedAddress, setPickedAddress] = useState<string | undefined>(undefined);
+  const shownAddress =
+    pickedAddress ??
+    (clientId === initialClientId ? initialPropertyAddress : undefined) ??
+    "";
+  const changeClient = (id: string) => {
+    setClientId(id);
+    const c = clients.find((x) => x.id === id);
+    setPickedAddress(id === initialClientId ? undefined : c ? clientDefaultAddress(c) : "");
+  };
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [savedInvoiceId, setSavedInvoiceId] = useState(invoiceId);
@@ -117,6 +131,7 @@ export function NewInvoiceForm({
     setPending(true);
     const payload = {
       clientId,
+      propertyAddress: pickedAddress,
       jobId,
       quoteId,
       subject,
@@ -188,7 +203,9 @@ export function NewInvoiceForm({
           <ClientSelect
             clients={clients}
             value={clientId}
-            onChange={setClientId}
+            onChange={changeClient}
+            address={shownAddress}
+            onAddressChange={setPickedAddress}
           />
         </div>
 

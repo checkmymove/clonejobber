@@ -21,6 +21,7 @@ function qtyLabel(quantity: number) {
 }
 
 function addressLines(quote: QuoteDetail): string[] {
+  if (quote.property_address?.trim()) return [quote.property_address.trim()];
   const street = quote.client_address_line?.trim();
   const city = quote.client_city?.trim();
   const postcode = quote.client_postcode?.trim();

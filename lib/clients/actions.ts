@@ -5,6 +5,9 @@ import { requireAdmin } from "@/lib/auth/session";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
+import { getCompanyId } from "@/lib/company";
+import { isUuid } from "@/lib/funnel/validation";
+import { listClientProperties, type ClientPropertyOption } from "@/lib/clients/queries";
 import {
   validateClientInput,
   type ClientInput,
@@ -113,4 +116,13 @@ export async function saveClientContact(clientId: string, input: ClientContactIn
   // The client's name and contact show on every funnel page.
   revalidatePath("/", "layout");
   return { ok: true };
+}
+
+/** The addresses a client has used, for the address picker on the client card of a new quote, job or invoice. */
+export async function loadClientProperties(clientId: string): Promise<ClientPropertyOption[]> {
+  await requireAdmin();
+  if (!isUuid(clientId)) return [];
+  const companyId = await getCompanyId();
+  if (!companyId) return [];
+  return listClientProperties(clientId, companyId);
 }

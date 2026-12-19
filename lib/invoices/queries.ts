@@ -42,6 +42,8 @@ export interface InvoiceDetail extends InvoiceRow {
   client_email: string;
   client_phone: string;
   client_address: string;
+  /** Address picked on the client card, carried from the job or quote; "" when none. */
+  property_address: string;
   paid: number;
   lines: ParsedLine[];
 }
@@ -90,6 +92,8 @@ export async function getInvoiceDetail(id: string): Promise<InvoiceDetail | null
            coalesce((select concat_ws(', ', nullif(a.address_line, ''), nullif(a.city, ''), nullif(a.postcode, ''))
                      from client_addresses a where a.client_id = c.id
                      order by a.is_billing desc, a.is_primary desc, a.created_at limit 1), '') as client_address,
+           coalesce(nullif(i.property_address, ''), nullif(j.property_address, ''),
+                    nullif(q.property_address, ''), nullif(jq.property_address, ''), '') as property_address,
            j.number as job_number,
            q.number as quote_number,
            coalesce(j.request_id, q.request_id, jq.request_id) as linked_request_id,
@@ -182,6 +186,8 @@ export async function getInvoiceIdForJob(jobId: string): Promise<string | null> 
 
 export type InvoicePrefill = {
   jobId: string;
+  /** Address picked on the job (or its quote) client card. */
+  propertyAddress: string;
   quoteId?: string;
   clientId: string;
   subject: string;
@@ -197,6 +203,7 @@ export async function getInvoicePrefillFromJob(jobId: string): Promise<InvoicePr
   if (!job) return null;
   return {
     jobId: job.id,
+    propertyAddress: job.property_address || "",
     quoteId: job.quote_id ?? undefined,
     clientId: job.client_id,
     subject: job.title || `Invoice from ${job.number}`,

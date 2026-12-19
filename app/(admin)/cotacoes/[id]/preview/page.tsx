@@ -19,7 +19,7 @@ export default async function QuotePreviewPage({
   if (!q) notFound();
 
   const clientName = displayName(q.client_title, q.client_name);
-  const headerAddress = q.client_address || q.collection?.address || "";
+  const headerAddress = q.property_address || q.client_address || q.collection?.address || "";
   const sentLabel = q.sent_at ? formatDateLondon(q.sent_at) : "Not sent yet";
   const money = (pence: number) => formatPounds(pence / 100);
 

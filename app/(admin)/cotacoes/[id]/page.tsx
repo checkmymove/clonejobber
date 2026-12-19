@@ -118,7 +118,10 @@ export default async function CotacaoDetailPage({
           <ClientContactCard
             title="Client information"
             client={client}
-            address={linkedRequest ? [linkedRequest.pickupAddress, linkedRequest.pickupPostcode].filter(Boolean).join(", ") : ""}
+            address={
+              q.property_address ||
+              (linkedRequest ? [linkedRequest.pickupAddress, linkedRequest.pickupPostcode].filter(Boolean).join(", ") : "")
+            }
           />
           <QuoteInfoCard
             number={q.number}

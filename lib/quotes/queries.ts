@@ -50,6 +50,8 @@ export interface QuoteDetail extends QuoteRow {
   client_title: string;
   company_name: string;
   client_address: string;
+  /** Address picked on the client card of the quote ("" = not chosen). */
+  property_address: string;
   client_address_line: string | null;
   client_city: string | null;
   client_postcode: string | null;
@@ -118,6 +120,7 @@ export async function listQuotes(
              limit 1
            ), '') as service_name,
            coalesce(
+             nullif(btrim(q.property_address), ''),
              nullif(trim(both ', ' from concat_ws(', ', nullif(pl.address, ''), nullif(pl.postcode, ''))), ''),
              nullif(trim(both ', ' from concat_ws(', ', nullif(ca.address_line, ''), nullif(ca.city, ''), nullif(ca.postcode, ''))), ''),
              ''
@@ -150,6 +153,7 @@ export async function listQuotes(
         or c.last_name ilike ${like}
         or c.title ilike ${like}
         or coalesce(pl.address, '') ilike ${like}
+        or q.property_address ilike ${like}
         or coalesce(pl.postcode, '') ilike ${like}
         or coalesce(ca.address_line, '') ilike ${like}
         or exists (
@@ -188,6 +192,7 @@ export async function getQuoteDetail(id: string): Promise<QuoteDetail | null> {
     select q.id, q.number, q.status, q.title, q.total, q.valid_until, q.created_at,
            q.company_id, q.client_id, q.request_id, q.message, q.notes, q.move_time, q.inventory,
            q.subtotal, q.discount, q.tax, q.deposit, q.sent_at, q.archived_at,
+           q.property_address,
            trim(c.first_name || ' ' || c.last_name) as client_name,
            c.email as client_email,
            coalesce(c.phone, '') as client_phone,

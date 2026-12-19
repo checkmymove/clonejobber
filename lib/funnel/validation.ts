@@ -17,6 +17,8 @@ export type QuoteInput = {
   validUntil: string;
   moveTime?: string;
   inventory?: string;
+  /** Address picked on the client card (one of the client's properties or request stops). */
+  propertyAddress?: string;
   discount?: string;
   tax?: string;
   deposit?: string;
@@ -44,6 +46,8 @@ export type JobInput = {
   notes: string;
   pickupAddress?: string;
   deliveryAddress?: string;
+  /** Address picked on the client card, or carried over from the quote. */
+  propertyAddress?: string;
   remindInvoice: boolean;
   discount?: string;
   tax?: string;
@@ -61,6 +65,8 @@ export type InvoiceInput = {
   paymentTerms: string;
   /** YYYY-MM-DD. Defaults to today when the invoice is created. */
   issuedOn?: string;
+  /** Address picked on the client card, or carried over from the job or quote. */
+  propertyAddress?: string;
   discount?: string;
   tax?: string;
   lines: LineInput[];

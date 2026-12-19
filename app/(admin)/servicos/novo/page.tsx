@@ -100,6 +100,7 @@ export default async function NovoServicoPage({
             quoteId={prefill.quoteId}
             requestId={prefill.requestId}
             initialClientId={prefill.clientId}
+            initialPropertyAddress={quote.property_address || quote.collection?.address?.replace(/^—$/, "") || ""}
             initialTitle={prefill.title}
             initialNotes={prefill.notes}
             initialLines={prefill.lines}

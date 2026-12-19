@@ -32,6 +32,7 @@ export default async function NovaInvoicePage({
             jobId={prefill.jobId}
             quoteId={prefill.quoteId}
             initialClientId={prefill.clientId}
+            initialPropertyAddress={prefill.propertyAddress}
             initialSubject={prefill.subject}
             initialMessage={prefill.message}
             initialNotes={prefill.notes}
