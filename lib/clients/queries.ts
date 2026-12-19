@@ -76,10 +76,10 @@ export async function listClientProperties(
   companyId: string,
 ): Promise<ClientPropertyOption[]> {
   const [props, stops] = await Promise.all([
-    sql<{ line: string; is_primary: boolean; label: string }[]>`
+    sql<{ line: string; is_primary: boolean; label: string; name: string }[]>`
       select concat_ws(', ', nullif(btrim(a.address_line), ''), nullif(btrim(a.street_2), ''),
                        nullif(btrim(a.city), ''), nullif(btrim(a.postcode), '')) as line,
-             a.is_primary, a.label
+             a.is_primary, a.label, a.name
       from client_addresses a
       join clients c on c.id = a.client_id
       where a.client_id = ${clientId} and c.company_id = ${companyId}
@@ -116,7 +116,8 @@ export async function listClientProperties(
     const key = squash(p.line);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    out.push({ address: p.line, label: p.label && p.label !== "Other" ? `Property · ${p.label}` : "Property", primary: p.is_primary });
+    const tag = p.name?.trim() || (p.label && p.label !== "Other" ? p.label : "");
+    out.push({ address: p.line, label: tag ? `Property · ${tag}` : "Property", primary: p.is_primary });
   }
   for (const s of stops) {
     const key = squash(s.line);

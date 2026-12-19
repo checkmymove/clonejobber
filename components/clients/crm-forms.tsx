@@ -206,6 +206,10 @@ export function PropertyForm({
   return (
     <form action={formAction} className="space-y-4">
       <label className={labelCls}>
+        Property name
+        <input name="name" defaultValue={d?.name ?? ""} className={inputCls} placeholder="e.g. Mum's flat, Storage unit" />
+      </label>
+      <label className={labelCls}>
         Street 1 *
         <input name="addressLine" defaultValue={d?.address_line} className={inputCls} />
         <Err msg={e.addressLine} />

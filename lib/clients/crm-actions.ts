@@ -129,6 +129,7 @@ export async function addProperty(
     isBilling: formData.get("isBilling") === "on",
   };
   const street2 = String(formData.get("street2") ?? "");
+  const propertyName = String(formData.get("name") ?? "").trim().slice(0, 120);
   const county = String(formData.get("county") ?? "");
   const country = String(formData.get("country") ?? "United Kingdom");
   const taxRate = String(formData.get("taxRate") ?? "");
@@ -144,9 +145,9 @@ export async function addProperty(
       select count(*)::int as n from client_addresses where client_id = ${clientId}`;
     await tx`
       insert into client_addresses
-        (client_id, label, address_line, street_2, city, county, postcode,
+        (client_id, label, name, address_line, street_2, city, county, postcode,
          country, tax_rate, instructions, is_primary, is_billing)
-      values (${clientId}, ${input.label}, ${input.addressLine.trim()},
+      values (${clientId}, ${input.label}, ${propertyName}, ${input.addressLine.trim()},
               ${street2.trim()}, ${input.city.trim()}, ${county.trim()},
               ${input.postcode.trim()}, ${country.trim() || "United Kingdom"},
               ${taxRate.trim() || null}, ${input.instructions.trim()},
@@ -174,6 +175,7 @@ export async function updateProperty(
     isBilling: formData.get("isBilling") === "on",
   };
   const street2 = String(formData.get("street2") ?? "");
+  const propertyName = String(formData.get("name") ?? "").trim().slice(0, 120);
   const county = String(formData.get("county") ?? "");
   const country = String(formData.get("country") ?? "United Kingdom");
   const taxRate = String(formData.get("taxRate") ?? "");
@@ -187,7 +189,7 @@ export async function updateProperty(
     }
     await tx`
       update client_addresses set
-        label = ${input.label}, address_line = ${input.addressLine.trim()},
+        label = ${input.label}, name = ${propertyName}, address_line = ${input.addressLine.trim()},
         street_2 = ${street2.trim()}, city = ${input.city.trim()}, county = ${county.trim()},
         postcode = ${input.postcode.trim()}, country = ${country.trim() || "United Kingdom"},
         tax_rate = ${taxRate.trim() || null}, instructions = ${input.instructions.trim()},

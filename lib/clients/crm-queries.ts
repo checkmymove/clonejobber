@@ -33,6 +33,20 @@ export interface Property {
   country: string;
   tax_rate: string | null;
   instructions: string;
+  /** Property name ("Mum's flat"); "" when none. */
+  name?: string;
+  /** Values of the company's property custom fields that are set on this property. */
+  fields?: { name: string; type: string; value: string }[];
+  /** Contacts limited to this property (tenants, concierge…). */
+  contacts?: {
+    title: string;
+    first_name: string;
+    last_name: string;
+    role: string;
+    phone: string;
+    email: string;
+    is_billing: boolean;
+  }[];
   is_primary: boolean;
   is_billing: boolean;
   latitude: number | null;
@@ -144,11 +158,27 @@ export async function getClientLeadSources(clientId: string): Promise<{ id: stri
 
 export async function getProperties(clientId: string): Promise<Property[]> {
   return sql<Property[]>`
-    select id, label, address_line, street_2, city, county, postcode,
-           country, tax_rate, instructions,
-           is_primary, is_billing, latitude, longitude, created_at
-    from client_addresses where client_id = ${clientId}
-    order by is_primary desc, created_at
+    select a.id, a.label, a.name, a.address_line, a.street_2, a.city, a.county, a.postcode,
+           a.country, a.tax_rate, a.instructions,
+           a.is_primary, a.is_billing, a.latitude, a.longitude, a.created_at,
+           coalesce((
+             select json_agg(json_build_object('name', f.name, 'type', f.field_type,
+                                               'value', a.custom_fields ->> f.id::text)
+                             order by f.sort, f.created_at)
+             from property_custom_fields f
+             where a.custom_fields ? f.id::text
+           ), '[]'::json) as fields,
+           coalesce((
+             select json_agg(json_build_object('title', pc.title, 'first_name', pc.first_name,
+                                               'last_name', pc.last_name, 'role', pc.role,
+                                               'phone', pc.phone, 'email', pc.email,
+                                               'is_billing', pc.is_billing)
+                             order by pc.created_at)
+             from property_contacts pc
+             where pc.property_id = a.id
+           ), '[]'::json) as contacts
+    from client_addresses a where a.client_id = ${clientId}
+    order by a.is_primary desc, a.created_at
   `;
 }
 

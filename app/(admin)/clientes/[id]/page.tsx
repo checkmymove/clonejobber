@@ -539,6 +539,7 @@ export default async function ClientDetailPage({
                         <div key={p.id} className="border-t border-[#dadfe2]">
                           <div className="flex items-center justify-between gap-3 py-2 pl-4 pr-4">
                             <h5 className={cn("min-w-0 text-sm font-bold", ink)}>
+                              {p.name ? <span className="mr-1.5">{p.name} ·</span> : null}
                               {address}
                               {p.country && p.country !== "United Kingdom" ? `, ${p.country}` : ""}
                               {p.is_primary ? (
@@ -590,6 +591,31 @@ export default async function ClientDetailPage({
                                 <dd className={text}>{p.tax_rate}</dd>
                               </div>
                             ) : null}
+                            {(p.fields ?? []).map((f) => (
+                              <div key={`f-${f.name}`} className="grid grid-cols-[138px_1fr] gap-2 py-2 text-sm">
+                                <dt className={soft}>{f.name}</dt>
+                                <dd className={cn("whitespace-pre-wrap", text)}>
+                                  {f.type === "boolean" ? (f.value === "true" ? "Yes" : "No") : f.value}
+                                </dd>
+                              </div>
+                            ))}
+                            {(p.contacts ?? []).map((c, i) => (
+                              <div key={`c-${i}`} className="grid grid-cols-[138px_1fr] gap-2 py-2 text-sm">
+                                <dt className={soft}>{i === 0 ? "Property contacts" : ""}</dt>
+                                <dd className={text}>
+                                  <span className="font-semibold">
+                                    {[c.title && c.title !== "No title" ? c.title : "", c.first_name, c.last_name]
+                                      .filter(Boolean)
+                                      .join(" ")}
+                                  </span>
+                                  {c.role ? ` · ${c.role}` : ""}
+                                  {c.is_billing ? " · Billing contact" : ""}
+                                  {c.phone || c.email ? (
+                                    <span className={cn("block", soft)}>{[c.phone, c.email].filter(Boolean).join(" · ")}</span>
+                                  ) : null}
+                                </dd>
+                              </div>
+                            ))}
                           </dl>
                         </div>
                       );
