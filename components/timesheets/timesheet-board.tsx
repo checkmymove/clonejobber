@@ -103,10 +103,8 @@ export function TimesheetBoard({
   dayHref: string;
 }) {
   const router = useRouter();
-  // Day view opens the people who have time or visits that day.
-  const [open, setOpen] = useState<Set<string>>(
-    () => new Set(view === "day" ? people.filter((p) => p.entries.length || p.visits.length).map((p) => p.id) : []),
-  );
+  // Every person starts collapsed; the user opens the ones they need (or Expand all).
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [editing, setEditing] = useState<SheetEntry | null>(null);
   const [adding, setAdding] = useState<AddState | null>(null);
   const [clockingIn, setClockingIn] = useState<{ id: string; name: string } | null>(null);
