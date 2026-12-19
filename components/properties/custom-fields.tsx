@@ -37,7 +37,7 @@ function AreaInputs({
         inputMode="decimal"
         value={l}
         onChange={(e) => onChange(joinArea(e.target.value, w))}
-        className={solo}
+        className={`${solo} min-w-0 flex-1`}
       />
       <span className={`text-[15px] ${ink}`}>×</span>
       <input
@@ -46,7 +46,7 @@ function AreaInputs({
         inputMode="decimal"
         value={w}
         onChange={(e) => onChange(joinArea(l, e.target.value))}
-        className={solo}
+        className={`${solo} min-w-0 flex-1`}
       />
       {unit ? <span className="shrink-0 text-[14px] text-[#5d6f78]">{unit}</span> : null}
     </div>
@@ -264,7 +264,7 @@ export function CustomFieldModal({
           </span>
           {fieldType === "area" ? (
             <div className="flex items-center gap-2">
-              <div className="flex-1">
+              <div className="min-w-0 flex-1">
                 <AreaInputs value={defaultValue} unit="" onChange={setDefaultValue} label="Default" />
               </div>
               <input
@@ -272,7 +272,7 @@ export function CustomFieldModal({
                 placeholder="Unit"
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
-                className={`${solo} w-24`}
+                className={`${solo.replace("w-full", "w-24")} shrink-0`}
               />
             </div>
           ) : (
