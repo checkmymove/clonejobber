@@ -49,8 +49,8 @@ export function VisitCard({ visit, now }: { visit: AppVisit; now: string }) {
       ) : null}
     </article>
   );
-  return visit.jobId ? (
-    <Link href={`/app/jobs/${visit.jobId}`} className="block">
+  return visit.open ? (
+    <Link href={`/app/visits/${visit.id}`} className="block">
       {body}
     </Link>
   ) : (

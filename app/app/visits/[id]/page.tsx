@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ChevronDown, Phone } from "lucide-react";
-import { DirectionsLink } from "@/components/app/directions-link";
-import { getAppJob, type AppStop } from "@/lib/app/queries";
+import { ArrowLeft, Phone } from "lucide-react";
+import { StopsBox } from "@/components/app/stops-box";
+import { getAppVisit } from "@/lib/app/queries";
 import { requireMember } from "@/lib/auth/member";
 import { formatDateNumericLondon, formatGBP } from "@/lib/format";
 import { formatClock12 } from "@/lib/schedule/dates";
@@ -18,46 +18,10 @@ function Box({ title, children }: { title: string; children: React.ReactNode }) 
   );
 }
 
-function Stops({ title, stops }: { title: string; stops: AppStop[] }) {
-  return (
-    <Box title={title}>
-      {stops.length === 0 ? <p className="text-sm text-ink-soft">No address yet.</p> : null}
-      <div className="space-y-4">
-        {stops.map((s, i) => (
-          <div key={i}>
-            <p className="text-[15px] font-semibold text-ink">
-              {stops.length > 1 ? `${i + 1}. ` : ""}
-              {s.address}
-            </p>
-            {s.floor || s.parking || s.bedrooms !== null || s.lift !== null ? (
-              <details className="group mt-2">
-                <summary className="flex cursor-pointer list-none items-center gap-1 text-sm font-bold text-ink-soft">
-                  <ChevronDown size={16} className="transition-transform group-open:rotate-180" aria-hidden /> Details
-                </summary>
-                <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-sm text-ink">
-                  <dt className="font-bold">Floor</dt>
-                  <dd>{s.floor || "—"}</dd>
-                  <dt className="font-bold">Lift</dt>
-                  <dd>{s.lift === null ? "—" : s.lift ? "Yes" : "No"}</dd>
-                  <dt className="font-bold">Parking</dt>
-                  <dd>{s.parking || "—"}</dd>
-                  <dt className="font-bold">Bedrooms</dt>
-                  <dd>{s.bedrooms ?? "—"}</dd>
-                </dl>
-              </details>
-            ) : null}
-            <DirectionsLink address={s.address} />
-          </div>
-        ))}
-      </div>
-    </Box>
-  );
-}
-
-export default async function AppJob({ params }: { params: Promise<{ id: string }> }) {
+export default async function AppVisitPage({ params }: { params: Promise<{ id: string }> }) {
   const member = await requireMember();
   const { id } = await params;
-  const job = await getAppJob(member, id);
+  const job = await getAppVisit(member, id);
   if (!job) notFound();
   const team = [...new Set(job.visits.flatMap((v) => v.team))];
 
@@ -69,7 +33,7 @@ export default async function AppJob({ params }: { params: Promise<{ id: string 
         </Link>
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-extrabold tracking-tight text-ink">Job · {job.clientName}</h1>
-          <p className="text-sm font-semibold text-ink-soft">{job.title || `Job #${job.number}`}</p>
+          <p className="text-sm font-semibold text-ink-soft">{job.service}</p>
         </div>
         {job.clientPhone ? (
           <a href={`tel:${job.clientPhone.replace(/[^+\d]/g, "")}`} aria-label={`Call ${job.clientName}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent text-white">
@@ -79,8 +43,8 @@ export default async function AppJob({ params }: { params: Promise<{ id: string 
       </div>
 
       <div className="mt-4 space-y-3">
-        <Stops title="Collection address" stops={job.collections} />
-        <Stops title="Delivery address" stops={job.deliveries} />
+        <StopsBox title="Collection address" stops={job.collections} note={job.instructions} />
+        <StopsBox title="Delivery address" stops={job.deliveries} />
 
         <Box title="Products & services">
           {job.lines.length === 0 ? <p className="text-sm text-ink-soft">No items.</p> : null}

@@ -21,7 +21,8 @@ export default async function AppHome() {
     <>
       <p className="text-sm font-semibold text-ink-mute">{prettyDay(data.day)}</p>
       <h1 className="text-2xl font-extrabold tracking-tight text-ink">
-        {greeting(new Date(data.now))}, {member.name.split(" ")[0]}
+        {greeting(new Date(data.now))}
+        {member.memberId ? `, ${member.name.split(" ")[0]}` : ""}
       </h1>
       <p className="mt-4 text-sm font-bold text-ink-soft">
         {count} {count === 1 ? "visit" : "visits"}
