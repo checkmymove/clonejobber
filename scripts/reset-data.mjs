@@ -1,7 +1,7 @@
 // Job To Go · start over with an empty funnel, for testing the app as a new company.
 //
 // Deletes every client (leads included), request, quote, job, invoice, payment, visit,
-// schedule item and the messages/activity about them, and restarts the R-/Q-/J-/I-
+// schedule item, timesheet, expense, field note, signature and the messages/activity about them, and restarts the R-/Q-/J-/I-
 // numbers at 1. Keeps the company, users, team, services, Products & Services, lead
 // sources, templates, Google/SMS settings and schedule settings.
 //
@@ -23,7 +23,13 @@ const WIPE = [
   "invoice_line_items",
   "schedule_reminders",
   "invoices",
+  "visit_note_photos",
+  "visit_notes",
+  "visit_signatures",
+  "scheduled_sends",
   "time_entries",
+  // After the entries: deleting an entry can log an event of its own.
+  "time_entry_events",
   "job_visit_members",
   "job_visits",
   "job_line_items",
@@ -42,6 +48,7 @@ const WIPE = [
   "requests",
   "schedule_tasks",
   "schedule_events",
+  "property_contacts",
   "client_addresses",
   "client_contacts",
   "client_files",
