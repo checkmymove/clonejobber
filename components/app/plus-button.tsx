@@ -11,19 +11,17 @@ type Item = { href: string; label: string; icon: LucideIcon };
 const EXPENSE: Item = { href: "/app/new/expense", label: "Expense", icon: Receipt };
 
 /** The "+" of the main tabs. The visit screen has the camera in its place. */
-export function PlusButton({ manager, desktop }: { manager: boolean; desktop: boolean }) {
+export function PlusButton({ manager }: { manager: boolean }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   if (!["/app", "/app/schedule", "/app/timesheet", "/app/search"].includes(path)) return null;
-  // Quote, job and invoice forms are desktop pages, which only the owner's login opens.
-  const desk = (item: Item) => (desktop ? [item] : []);
   const items: Item[] = manager
     ? [
         { href: "/app/new/request", label: "Request", icon: Inbox },
-        ...desk({ href: "/cotacoes/novo", label: "Quote", icon: FileText }),
-        ...desk({ href: "/servicos/novo", label: "Job", icon: Briefcase }),
-        ...desk({ href: "/faturas/novo", label: "Invoice", icon: ReceiptText }),
+        { href: "/app/new/quote", label: "Quote", icon: FileText },
+        { href: "/app/new/job", label: "Job", icon: Briefcase },
+        { href: "/app/new/invoice", label: "Invoice", icon: ReceiptText },
         { href: "/app/new/client", label: "Client", icon: CircleUserRound },
         { href: "/app/timesheet?add=1", label: "Time", icon: Clock },
         EXPENSE,

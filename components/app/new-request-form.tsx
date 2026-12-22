@@ -1,46 +1,70 @@
 "use client";
 
-import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ClientPicker, type ClientChoice } from "@/components/app/client-picker";
 import { openPicker } from "@/components/date-field";
 import { Box, ErrorText, Field, areaClass, attempt, inputClass, primaryButton } from "@/components/app/ui";
-import { TimeField } from "@/components/time-field";
-import { createRequestFromApp } from "@/lib/requests/actions";
+import { TimeField, toTime24 } from "@/components/time-field";
+import { createRequestFromApp, saveRequestInPlace } from "@/lib/requests/actions";
+import { HOURS_OPTIONS } from "@/lib/requests/constants";
+import type { RequestEditSnapshot } from "@/lib/requests/edit-snapshot";
 
-type ClientChoice = { id: string; name: string; phone: string; address: string; postcode: string };
 type Place = { address: string; postcode: string; floor: string; lift: boolean; parking: string; bedrooms: string };
 const PLACE: Place = { address: "", postcode: "", floor: "", lift: false, parking: "", bedrooms: "" };
 
-export function NewRequestForm({ clients, services }: { clients: ClientChoice[]; services: { id: string; name: string }[] }) {
+/** "—" is what an empty box is saved as. */
+const typed = (value: string) => (value.trim() === "—" ? "" : value);
+
+/** New request, or the edit of a saved one (saved: its values). */
+export function NewRequestForm({
+  clients,
+  services,
+  initialClient = null,
+  saved,
+}: {
+  clients: ClientChoice[];
+  services: { id: string; name: string }[];
+  initialClient?: ClientChoice | null;
+  saved?: RequestEditSnapshot;
+}) {
   const router = useRouter();
-  const [client, setClient] = useState<ClientChoice | null>(null);
-  const [search, setSearch] = useState("");
-  const [serviceId, setServiceId] = useState(services[0]?.id ?? "");
-  const [moveDate, setMoveDate] = useState("");
-  const [moveTime, setMoveTime] = useState("");
-  const [pickup, setPickup] = useState(PLACE);
-  const [delivery, setDelivery] = useState(PLACE);
-  const [needsPacking, setPacking] = useState(false);
-  const [needsBoxes, setBoxes] = useState(false);
-  const [inventory, setInventory] = useState("");
+  const [client, setClient] = useState<ClientChoice | null>(initialClient);
+  const [serviceId, setServiceId] = useState(saved ? saved.serviceIds[0] ?? "" : services[0]?.id ?? "");
+  const [hours, setHours] = useState(saved?.hours ?? "");
+  const [moveDate, setMoveDate] = useState(saved?.moveDate ?? "");
+  const [moveTime, setMoveTime] = useState(toTime24(saved?.moveTime));
+  const [pickup, setPickup] = useState<Place>(
+    saved
+      ? { address: saved.pickupAddress, postcode: saved.pickupPostcode, floor: typed(saved.pickupFloor), lift: saved.pickupLift, parking: typed(saved.pickupParking), bedrooms: saved.pickupBedrooms }
+      : { ...PLACE, address: initialClient?.address ?? "", postcode: initialClient?.postcode ?? "" },
+  );
+  const [delivery, setDelivery] = useState<Place>(
+    saved
+      ? { address: saved.deliveryAddress, postcode: saved.deliveryPostcode, floor: typed(saved.deliveryFloor), lift: saved.deliveryLift, parking: typed(saved.deliveryParking), bedrooms: saved.deliveryBedrooms }
+      : PLACE,
+  );
+  const [needsPacking, setPacking] = useState(saved?.needsPacking ?? false);
+  const [needsBoxes, setBoxes] = useState(saved?.needsBoxes ?? false);
+  const [inventory, setInventory] = useState(saved?.inventory ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const query = search.trim().toLowerCase();
-  const matches = query ? clients.filter((c) => `${c.name} ${c.phone}`.toLowerCase().includes(query)).slice(0, 8) : [];
-
   const save = () =>
     startTransition(async () => {
+      const input = {
+        clientId: client?.id ?? "", title: "", moveDate, moveTime,
+        pickupAddress: pickup.address, pickupPostcode: pickup.postcode, pickupFloor: pickup.floor,
+        pickupLift: pickup.lift, pickupParking: pickup.parking, pickupBedrooms: pickup.bedrooms,
+        deliveryAddress: delivery.address, deliveryPostcode: delivery.postcode, deliveryFloor: delivery.floor,
+        deliveryLift: delivery.lift, deliveryParking: delivery.parking, deliveryBedrooms: delivery.bedrooms,
+        needsPacking, needsBoxes, serviceId, hours, inventory,
+      };
+      // Extra stops and extra services are not on this form: they stay as saved.
       const result = await attempt(() =>
-        createRequestFromApp({
-          clientId: client?.id ?? "", title: "", moveDate, moveTime,
-          pickupAddress: pickup.address, pickupPostcode: pickup.postcode, pickupFloor: pickup.floor,
-          pickupLift: pickup.lift, pickupParking: pickup.parking, pickupBedrooms: pickup.bedrooms,
-          deliveryAddress: delivery.address, deliveryPostcode: delivery.postcode, deliveryFloor: delivery.floor,
-          deliveryLift: delivery.lift, deliveryParking: delivery.parking, deliveryBedrooms: delivery.bedrooms,
-          needsPacking, needsBoxes, serviceId, hours: "", inventory,
-        }),
+        saved
+          ? saveRequestInPlace(saved.id, { ...input, serviceIds: [serviceId, ...saved.serviceIds.slice(1)].filter(Boolean) })
+          : createRequestFromApp(input),
       );
       setErrors("errors" in result ? result.errors ?? {} : {});
       if (!result.ok) {
@@ -49,6 +73,7 @@ export function NewRequestForm({ clients, services }: { clients: ClientChoice[];
       }
       const id = "requestId" in result ? result.requestId : undefined;
       router.replace(id ? `/app/records/request/${id}` : "/app");
+      router.refresh();
     });
 
   const stop = (title: string, key: "pickup" | "delivery", value: Place, set: (p: Place) => void) => (
@@ -78,41 +103,22 @@ export function NewRequestForm({ clients, services }: { clients: ClientChoice[];
 
   return (
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <Box title="Client" action={<Link href="/app/new/client" className="text-sm font-bold text-accent">New client</Link>}>
-        {client ? (
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[15px] font-bold text-ink">{client.name}</p>
-            <button type="button" onClick={() => setClient(null)} className="min-h-11 text-sm font-bold text-accent">Change</button>
-          </div>
-        ) : (
-          <>
-            <Field label="Find a client" error={errors.clientId}>
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or phone" autoComplete="off" className={inputClass} />
-            </Field>
-            <ul className="divide-y divide-line">
-              {matches.map((c) => (
-                <li key={c.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setClient(c);
-                      if (!pickup.address && !pickup.postcode) setPickup({ ...pickup, address: c.address, postcode: c.postcode });
-                    }}
-                    className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-sm text-ink"
-                  >
-                    <span className="font-bold">{c.name}</span> <span className="text-ink-soft">{c.phone}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </Box>
+      <ClientPicker
+        clients={clients}
+        client={client}
+        error={errors.clientId}
+        fixed={Boolean(saved)}
+        onChange={(c) => {
+          setClient(c);
+          if (c && !pickup.address && !pickup.postcode) setPickup({ ...pickup, address: c.address, postcode: c.postcode });
+        }}
+      />
       <Box title="Service">
         <div className="space-y-3">
           {services.length ? (
             <Field label="Service">
               <select value={serviceId} onChange={(e) => setServiceId(e.target.value)} className={inputClass}>
+                {saved && !serviceId ? <option value="">Not set</option> : null}
                 {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </Field>
@@ -126,6 +132,12 @@ export function NewRequestForm({ clients, services }: { clients: ClientChoice[];
               <TimeField ariaLabel="Move time" value={moveTime} onChange={setMoveTime} className={inputClass} />
             </div>
           </div>
+          <Field label="Hours needed">
+            <select value={hours} onChange={(e) => setHours(e.target.value)} className={inputClass}>
+              <option value="">Not set</option>
+              {HOURS_OPTIONS.map((h) => <option key={h}>{h}</option>)}
+            </select>
+          </Field>
           <Check label="Packing service" checked={needsPacking} onChange={setPacking} />
           <Check label="Boxes and materials" checked={needsBoxes} onChange={setBoxes} />
         </div>
@@ -136,7 +148,7 @@ export function NewRequestForm({ clients, services }: { clients: ClientChoice[];
         <textarea aria-label="Inventory list" value={inventory} onChange={(e) => setInventory(e.target.value)} rows={5} className={areaClass} />
       </Box>
       <ErrorText>{message}</ErrorText>
-      <button type="submit" disabled={pending} className={primaryButton}>{pending ? "Saving…" : "Save request"}</button>
+      <button type="submit" disabled={pending} className={primaryButton}>{pending ? "Saving…" : saved ? "Save changes" : "Save request"}</button>
     </form>
   );
 }

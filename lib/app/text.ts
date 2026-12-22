@@ -68,3 +68,11 @@ export function splitInstructions(instructions: string, deliveries: string[]): {
   }
   return { delivery, rest: rest.join("\n").replace(/\n{3,}/g, "\n\n").trim() };
 }
+
+/**
+ * Job instructions, except when that field holds the contract: the desktop's Terms and
+ * conditions box saves there too, and the client's terms are not for the crew.
+ */
+export function crewInstructions(text: string): string {
+  return /company information|terms\s*(?:and|&)\s*conditions|limitation of liability/i.test(text) ? "" : text;
+}

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Banknote, CreditCard, Landmark, Link2 } from "lucide-react";
 import { openPicker } from "@/components/date-field";
 import { ErrorText, Field, areaClass, attempt, inputClass, outlineButton, primaryButton } from "@/components/app/ui";
-import { recordInvoicePayment } from "@/lib/app/office-actions";
+import { recordInvoicePayment, recordQuoteDeposit } from "@/lib/app/office-actions";
 import { formatGBP } from "@/lib/format";
 import { parseGbpToPence } from "@/lib/funnel/money";
 import { accountFieldLabel } from "@/lib/payments/constants";
@@ -22,15 +22,18 @@ type Option = { id: string; label: string };
 /** Records money already received. It charges nobody. */
 export function CollectPayment({
   invoiceId,
+  quoteId,
   balance,
   initial,
   today,
   details: startDetails,
   accounts,
 }: {
-  invoiceId: string;
-  /** Pence. */
-  balance: number;
+  /** The invoice being paid, or the quote taking a deposit. */
+  invoiceId?: string;
+  quoteId?: string;
+  /** Pence. Null for a deposit: any amount. */
+  balance: number | null;
   initial: string;
   today: string;
   details: string;
@@ -46,7 +49,7 @@ export function CollectPayment({
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const pence = parseGbpToPence(amount);
-  const amountError = pence === null || pence <= 0 ? "Enter an amount" : pence > balance ? `More than the balance of ${formatGBP(balance)}` : undefined;
+  const amountError = pence === null || pence <= 0 ? "Enter an amount" : balance !== null && pence > balance ? `More than the balance of ${formatGBP(balance)}` : undefined;
   const options = method === "bank_transfer" || method === "card" ? accounts[method] : [];
 
   const choose = (next: Method) => {
@@ -59,14 +62,15 @@ export function CollectPayment({
   const record = () =>
     startTransition(async () => {
       if (!method) return;
+      const input = { method, accountId: accountId || null, amount, paidOn, reference, details };
       const result = await attempt(() =>
-        recordInvoicePayment(invoiceId, { method, accountId: accountId || null, amount, paidOn, reference, details }),
+        invoiceId ? recordInvoicePayment(invoiceId, input) : recordQuoteDeposit(quoteId ?? "", input),
       );
       if (!result.ok) {
         setMessage(result.message ?? "Could not record the payment.");
         return;
       }
-      router.replace(`/app/invoices/${invoiceId}`);
+      router.replace(invoiceId ? `/app/invoices/${invoiceId}` : `/app/records/quote/${quoteId}`);
       router.refresh();
     });
 
@@ -110,7 +114,7 @@ export function CollectPayment({
           </Field>
           <ErrorText>{message}</ErrorText>
           <button type="button" disabled={pending || Boolean(amountError) || !paidOn || (options.length > 0 && !accountId)} onClick={record} className={primaryButton}>
-            {pending ? "Saving…" : `Record Payment of ${formatGBP(pence ?? 0)}`}
+            {pending ? "Saving…" : `Record ${invoiceId ? "Payment" : "Deposit"} of ${formatGBP(pence ?? 0)}`}
           </button>
           <p className="text-center text-xs text-ink-soft">This records a payment you already received. Nobody is charged.</p>
         </>

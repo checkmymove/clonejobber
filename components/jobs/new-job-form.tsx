@@ -154,6 +154,7 @@ export function NewJobForm({
       anytime: !values.start,
       later: !values.date,
       memberIds: values.memberIds,
+      instructions: values.instructions,
     };
     const next = visitId
       ? draftRef.current.map((v) => (v.id === visitId ? { ...v, ...patch } : v))
@@ -162,7 +163,6 @@ export function NewJobForm({
           {
             id: `draft-${Date.now()}-${draftRef.current.length}`,
             title: newTitle ?? "",
-            instructions: "",
             status: "scheduled",
             confirmed: false,
             ...patch,

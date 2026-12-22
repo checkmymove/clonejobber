@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { RefreshOnReturn } from "@/components/refresh-on-return";
 import { AppShell } from "@/components/layout/app-shell";
 import { requireAdmin } from "@/lib/auth/session";
 import { COMPANY_SLUG } from "@/lib/company";
@@ -22,6 +23,7 @@ export default async function AdminLayout({
   return (
     <AppShell email={email} profile={profile} alerts={alerts} notifications={notifications} seenAt={seenAt}>
       {children}
+      <RefreshOnReturn />
     </AppShell>
   );
 }

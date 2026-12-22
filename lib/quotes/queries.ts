@@ -415,3 +415,11 @@ export async function getQuotePrefillForClient(
   if (!requestId) return null;
   return getQuotePrefillFromRequest(requestId, service);
 }
+
+/** The request's newest quote still in use. */
+export async function getQuoteIdForRequest(requestId: string): Promise<string | null> {
+  const [row] = await sql<{ id: string }[]>`
+    select id from quotes where request_id = ${requestId} order by (archived_at is not null), created_at desc limit 1
+  `;
+  return row?.id ?? null;
+}

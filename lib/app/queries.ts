@@ -3,11 +3,12 @@ import { sql } from "@/lib/db";
 import { isUuid } from "@/lib/funnel/validation";
 import { fieldTablesReady, ownVisits } from "@/lib/app/access";
 import type { Member } from "@/lib/auth/member";
-import { getRequestDetail } from "@/lib/requests/queries";
+import { getRequestDetail, type AdminRequestDetail } from "@/lib/requests/queries";
 import { getTodaysAppointments, type Appointment } from "@/lib/team/queries";
 import { categoryLabel, jobRef } from "@/lib/team/time";
 import { getSheetEntries } from "@/lib/team/timesheets";
-import { hidePrices, splitInstructions, stripAmounts } from "@/lib/app/text";
+import { PACKING_VISIT_TITLE, REMOVAL_VISIT_TITLE } from "@/lib/jobs/visit-kinds";
+import { crewInstructions, hidePrices, splitInstructions, stripAmounts } from "@/lib/app/text";
 
 /**
  * Everything the mobile app reads. The rule for a collaborator is enforced here,
@@ -123,6 +124,21 @@ function stop(
   };
 }
 
+/** Every collection and delivery of a request, with floor, lift and parking. */
+export function requestStops(r: AdminRequestDetail): { collections: AppStop[]; deliveries: AppStop[] } {
+  const extra = (s: AdminRequestDetail["extra_pickups"][number]) => stop(s.address, s.postcode, s.floor, s.has_lift, s.parking_restrictions, s.bedrooms);
+  return {
+    collections: [
+      stop(r.pickup_address, r.pickup_postcode, r.pickup_floor, r.pickup_has_lift, r.pickup_parking, r.pickup_bedrooms),
+      ...r.extra_pickups.map(extra),
+    ].filter((s) => s.address),
+    deliveries: [
+      stop(r.delivery_address, r.delivery_postcode, r.delivery_floor, r.delivery_has_lift, r.delivery_parking, r.delivery_bedrooms),
+      ...r.extra_deliveries.map(extra),
+    ].filter((s) => s.address),
+  };
+}
+
 export async function getAppVisit(member: Member, visitId: string) {
   if (!isUuid(visitId)) return null;
   const admin = member.role === "admin";
@@ -133,7 +149,7 @@ export async function getAppVisit(member: Member, visitId: string) {
     {
       id: string; number: string; title: string; total: number; instructions: string; client_id: string;
       closed: boolean; visit_done: boolean; invoice_id: string | null;
-      pickup_address: string | null; delivery_address: string | null;
+      pickup_address: string | null; delivery_address: string | null; quote_inventory: string;
       request_id: string | null; client_title: string; client_name: string; client_phone: string;
     }[]
   >`
@@ -141,7 +157,8 @@ export async function getAppVisit(member: Member, visitId: string) {
            v.status = 'done' as visit_done,
            (select i.id from invoices i where i.job_id = j.id and i.status <> 'cancelled'
             order by i.created_at limit 1) as invoice_id, coalesce(j.instructions, '') as instructions,
-           j.pickup_address, j.delivery_address,
+           coalesce(nullif(j.pickup_address, ''), j.property_address) as pickup_address, j.delivery_address,
+           coalesce(q.inventory, '') as quote_inventory,
            coalesce(j.request_id, q.request_id) as request_id,
            c.title as client_title,
            trim(c.first_name || ' ' || c.last_name) as client_name,
@@ -161,8 +178,8 @@ export async function getAppVisit(member: Member, visitId: string) {
       select name, description, quantity::float as quantity, total
       from job_line_items where job_id = ${job.id} order by sort
     `,
-    sql<{ id: string; date: string | null; start: string; end: string; anytime: boolean; done: boolean; instructions: string; team: string[] }[]>`
-      select v.id, to_char(v.visit_date, 'YYYY-MM-DD') as date,
+    sql<{ id: string; title: string; date: string | null; start: string; end: string; anytime: boolean; done: boolean; instructions: string; team: string[] }[]>`
+      select v.id, coalesce(v.title, '') as title, to_char(v.visit_date, 'YYYY-MM-DD') as date,
              coalesce(v.start_time::text, '') as start, coalesce(v.end_time::text, '') as "end",
              v.anytime, v.status = 'done' as done, coalesce(v.instructions, '') as instructions,
              array(select m.name from job_visit_members vm join team_members m on m.id = vm.member_id
@@ -186,23 +203,13 @@ export async function getAppVisit(member: Member, visitId: string) {
   const places = admin ? (text: string) => text : stripAmounts;
   const clean = (s: AppStop): AppStop => ({ ...s, address: places(s.address), floor: places(s.floor), parking: places(s.parking) });
 
-  const collections = (
-    request
-      ? [
-          stop(request.pickup_address, request.pickup_postcode, request.pickup_floor, request.pickup_has_lift, request.pickup_parking, request.pickup_bedrooms),
-          ...request.extra_pickups.map((s) => stop(s.address, s.postcode, s.floor, s.has_lift, s.parking_restrictions, s.bedrooms)),
-        ]
-      : [stop(job.pickup_address, "")]
-  ).filter((s) => s.address);
-  const deliveries = (
-    request
-      ? [
-          stop(request.delivery_address, request.delivery_postcode, request.delivery_floor, request.delivery_has_lift, request.delivery_parking, request.delivery_bedrooms),
-          ...request.extra_deliveries.map((s) => stop(s.address, s.postcode, s.floor, s.has_lift, s.parking_restrictions, s.bedrooms)),
-        ]
-      : [stop(job.delivery_address, "")]
-  ).filter((s) => s.address);
-  const instructions = splitInstructions(job.instructions, deliveries.map((s) => s.address));
+  const { collections, deliveries } = request
+    ? requestStops(request)
+    : {
+        collections: [stop(job.pickup_address, "")].filter((s) => s.address),
+        deliveries: [stop(job.delivery_address, "")].filter((s) => s.address),
+      };
+  const instructions = splitInstructions(crewInstructions(job.instructions), deliveries.map((s) => s.address));
   if (instructions.delivery) deliveries.push(stop(instructions.delivery, ""));
 
   return {
@@ -222,9 +229,9 @@ export async function getAppVisit(member: Member, visitId: string) {
     ],
     inventoryPhotos: (request?.files ?? []).map((f) => ({ href: `/app/files/request/${f.id}`, name: f.file_name })),
     /** Managers only: these ids also open desktop and client pages. */
-    office: admin ? { clientId: job.client_id, invoiceId: job.invoice_id, closed: job.closed } : null,
+    office: admin ? { jobId: job.id, clientId: job.client_id, invoiceId: job.invoice_id, closed: job.closed } : null,
     service: words(job.title.trim()) || DEFAULT_SERVICE,
-    clientName: [job.client_title, job.client_name].map((v) => v.trim()).filter(Boolean).join(" "),
+    clientName: [/^(no title|none)$/i.test(job.client_title.trim()) ? "" : job.client_title, job.client_name].map((v) => v.trim()).filter(Boolean).join(" "),
     clientPhone: job.client_phone,
     instructions: words(instructions.rest),
     collections: collections.map(clean),
@@ -236,8 +243,15 @@ export async function getAppVisit(member: Member, visitId: string) {
       total: admin ? l.total : null,
     })),
     total: admin ? job.total : null,
-    visits: visits.map((v) => ({ ...v, instructions: words(v.instructions) })),
-    inventory: places(request?.inventory_description?.trim() ?? ""),
+    visits: visits.map((v) => ({
+      ...v,
+      // Only the kinds the office gives a visit; other titles just repeat the client's name.
+      title: [PACKING_VISIT_TITLE, REMOVAL_VISIT_TITLE].includes(v.title) ? v.title : "",
+      instructions: words(v.instructions),
+    })),
+    inventory: places(request?.inventory_description?.trim() || job.quote_inventory.trim()),
+    packing: request ? { service: request.needs_packing_service, materials: request.needs_packing_materials } : null,
+    hours: request?.estimated_hours[0] ?? "",
   };
 }
 

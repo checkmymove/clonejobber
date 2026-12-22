@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { hidePrices, splitInstructions, stripAmounts } from "../.testbuild/app/text.js";
+import { hidePrices, splitInstructions, crewInstructions, stripAmounts } from "../.testbuild/app/text.js";
 
 describe("prices hidden from collaborators", () => {
   it("drops pricing lines and keeps what the service includes", () => {
@@ -54,5 +54,11 @@ describe("job instructions", () => {
 
   it("keeps a delivery line that says something else", () => {
     assert.equal(splitInstructions("Delivery Address: 9 Other Street", ["40 Old Crabtree Lane"]).rest, "Delivery Address: 9 Other Street");
+  });
+
+  it("keeps the contract saved in that field away from the crew", () => {
+    assert.equal(crewInstructions("TERMS AND CONDITIONS\n1. The client pays..."), "");
+    assert.equal(crewInstructions("Company Information\nMoving London Transport"), "");
+    assert.equal(crewInstructions("Ring the bell twice"), "Ring the bell twice");
   });
 });

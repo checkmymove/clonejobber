@@ -13,6 +13,8 @@ import { quoteListStatus } from "@/lib/quotes/metrics";
 import { REQUEST_STATUS_META, requestListStatus } from "@/lib/requests/metrics";
 import { listRequests } from "@/lib/requests/queries";
 import { categoryLabel } from "@/lib/expenses/constants";
+import { paymentMethodLabel } from "@/lib/payments/constants";
+import { listPayments } from "@/lib/payments/queries";
 import { toDateInput } from "@/lib/format";
 import { addDays } from "@/lib/schedule/dates";
 
@@ -54,6 +56,7 @@ export const SEARCH_KINDS = [
   { key: "quotes", label: "Quotes" },
   { key: "jobs", label: "Jobs" },
   { key: "invoices", label: "Invoices" },
+  { key: "payments", label: "Payments" },
   { key: "expenses", label: "Expenses" },
 ] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number]["key"];
@@ -64,6 +67,7 @@ export type SearchHit = {
   title: string;
   detail: string;
   status: string;
+  statusKey: string;
   amount: number | null;
   at: string;
   phone: string;
@@ -73,74 +77,95 @@ export type SearchHit = {
   desktopHref: string | null;
 };
 
-const LIMIT = 30;
+export const SEARCH_PAGE = 30;
 
-export async function searchApp(member: Member, q: string, kind: SearchKind | null): Promise<SearchHit[]> {
+/**
+ * What matches the text, newest first. With one kind chosen it also counts its statuses,
+ * so the list can be narrowed to one of them as on the desktop.
+ */
+export async function searchApp(
+  member: Member,
+  q: string,
+  kind: SearchKind | null,
+  status: string | null = null,
+  limit = SEARCH_PAGE,
+): Promise<{ hits: SearchHit[]; total: number; all: number; statuses: { key: string; label: string; n: number }[] }> {
   const wants = (k: SearchKind) => kind === null || kind === k;
   const slug = member.companySlug;
   const when = (value: string | Date) => new Date(value).toISOString();
-  const [clients, requests, quotes, allJobs, invoices, expenses] = await Promise.all([
+  const [clients, requests, quotes, jobs, invoices, payments, expenses] = await Promise.all([
     wants("clients") ? listClients(slug, q) : [],
     wants("requests") ? listRequests(slug, q) : [],
     wants("quotes") ? listQuotes(slug, q) : [],
     wants("jobs") ? listJobs(slug, q) : [],
     wants("invoices") ? listInvoices(slug, q) : [],
+    wants("payments") ? listPayments(member.companyId, { q }) : [],
     wants("expenses")
       ? sql<{ id: string; category: string; description: string; vendor: string; amount: number; created_at: string; spent_on: string }[]>`
           select id, category, description, vendor, amount, created_at, spent_on from expenses
           where company_id = ${member.companyId}
             and (${q === ""} or description ilike ${`%${q}%`} or vendor ilike ${`%${q}%`} or category ilike ${`%${q}%`})
-          order by created_at desc limit ${LIMIT}
+          order by created_at desc
         `
       : [],
   ]);
-  const jobs = [...allJobs].sort((a, b) => when(b.created_at).localeCompare(when(a.created_at))).slice(0, LIMIT);
-  // A job opens on the visit closest to today.
-  const jobIds = jobs.map((j) => j.id);
-  const jobVisits = jobIds.length
-    ? await sql<{ job_id: string; id: string }[]>`
-        select distinct on (job_id) job_id, id from job_visits
-        where job_id = any(${jobIds}::uuid[]) and status <> 'cancelled'
-        order by job_id, (status = 'done'), abs(visit_date - current_date) nulls last
-      `
-    : [];
-  const visitOf = new Map(jobVisits.map((v) => [v.job_id, v.id]));
   const desk = (path: string) => (member.desktop ? path : null);
 
   const hits: SearchHit[] = [
     ...clients.map((c) => ({
       id: c.id, kind: "clients" as const, title: `${c.first_name} ${c.last_name}`.trim() || c.company_name || c.email,
-      detail: [c.company_name, c.phone].filter(Boolean).join(" · "), status: "", amount: null, at: when(c.created_at),
+      detail: [c.company_name, c.phone].filter(Boolean).join(" · "), status: "", statusKey: "", amount: null, at: when(c.created_at),
       phone: c.phone ?? "", href: `/app/clients/${c.id}`, desktopHref: null,
     })),
     ...requests.map((r) => ({
       id: r.id, kind: "requests" as const, title: r.client_name,
       detail: [r.number, r.pickup_address].filter(Boolean).join(" · "),
-      status: REQUEST_STATUS_META[requestListStatus(r)].label, amount: null,
+      status: REQUEST_STATUS_META[requestListStatus(r)].label, statusKey: requestListStatus(r), amount: null,
       at: when(r.submitted_at), phone: r.client_phone ?? "", href: `/app/records/request/${r.id}`, desktopHref: null,
     })),
-    ...quotes.map((x) => ({
+    ...quotes.map((x) => {
+      const state = quoteListStatus(x.status, x.converted_at, x.archived_at);
+      return {
       id: x.id, kind: "quotes" as const, title: x.client_name, detail: [x.number, x.title].filter(Boolean).join(" · "),
-      status: quoteListStatus(x.status, x.converted_at, x.archived_at).label, amount: x.total, at: when(x.created_at),
+      status: state.label, statusKey: state.key, amount: x.total, at: when(x.created_at),
       phone: "", href: `/app/records/quote/${x.id}`, desktopHref: null,
-    })),
+      };
+    }),
     ...jobs.map((j) => ({
       id: j.id, kind: "jobs" as const, title: j.client_name, detail: [j.number, j.title].filter(Boolean).join(" · "),
-      status: JOB_STATUS_META[j.list_status].label, amount: j.total, at: when(j.created_at), phone: "",
-      href: visitOf.has(j.id) ? `/app/visits/${visitOf.get(j.id)}` : null, desktopHref: desk(`/servicos/${j.id}`),
+      status: JOB_STATUS_META[j.list_status].label, statusKey: j.list_status, amount: j.total, at: when(j.created_at), phone: "",
+      href: `/app/jobs/${j.id}`, desktopHref: null,
     })),
     ...invoices.map((i) => ({
       id: i.id, kind: "invoices" as const, title: i.client_name, detail: [i.number, i.subject].filter(Boolean).join(" · "),
-      status: INVOICE_STATUS_META[i.list_status].label, amount: i.total, at: when(i.created_at), phone: "",
+      status: INVOICE_STATUS_META[i.list_status].label, statusKey: i.list_status, amount: i.total, at: when(i.created_at), phone: "",
       href: `/app/invoices/${i.id}`, desktopHref: null,
+    })),
+    ...payments.map((p) => ({
+      id: p.id, kind: "payments" as const, title: p.client_name,
+      detail: [paymentMethodLabel(p.method), p.invoices.map((i) => i.number).join(", ") || p.quote_number].filter(Boolean).join(" · "),
+      status: p.kind === "deposit" ? "Deposit" : "", statusKey: p.kind, amount: p.amount,
+      at: `${p.paid_on}T12:00:00.000Z`, phone: "", href: `/app/payments/${p.id}`, desktopHref: null,
     })),
     ...expenses.map((e) => ({
       id: e.id, kind: "expenses" as const, title: e.description || e.vendor || categoryLabel(e.category),
-      detail: [categoryLabel(e.category), e.vendor].filter(Boolean).join(" · "), status: "", amount: e.amount,
+      detail: [categoryLabel(e.category), e.vendor].filter(Boolean).join(" · "), status: "", statusKey: "", amount: e.amount,
       at: `${toDateInput(e.spent_on)}T12:00:00.000Z`, phone: "", href: null, desktopHref: desk("/despesas"),
     })),
   ];
-  return hits.sort((a, b) => b.at.localeCompare(a.at)).slice(0, LIMIT);
+  const statuses = new Map<string, { key: string; label: string; n: number }>();
+  if (kind && kind !== "payments") {
+    for (const h of hits) {
+      if (h.statusKey) statuses.set(h.statusKey, { key: h.statusKey, label: h.status, n: (statuses.get(h.statusKey)?.n ?? 0) + 1 });
+    }
+  }
+  const found = status && statuses.size ? hits.filter((h) => h.statusKey === status) : hits;
+  return {
+    hits: found.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit),
+    total: found.length,
+    all: hits.length,
+    statuses: [...statuses.values()].sort((a, b) => b.n - a.n),
+  };
 }
 
 /** Open jobs, as the target of a time entry. */
@@ -167,19 +192,16 @@ export async function getClientWork(member: Member, clientId: string): Promise<C
   if (!isUuid(clientId)) return null;
   const [own] = await sql`select 1 from clients where id = ${clientId} and company_id = ${member.companyId}`;
   if (!own) return null;
-  const rows = await sql<{ kind: string; id: string; number: string; amount: number | null; at: Date; visit: string | null }[]>`
-    select 'request' as kind, id, number, null::int as amount, submitted_at as at, null::uuid as visit
+  const rows = await sql<{ kind: string; id: string; number: string; amount: number | null; at: Date }[]>`
+    select 'request' as kind, id, number, null::int as amount, submitted_at as at
       from requests where client_id = ${clientId}
-    union all select 'quote', id, number, total, created_at, null from quotes where client_id = ${clientId}
-    union all select 'job', j.id, j.number, j.total, j.created_at,
-      (select v.id from job_visits v where v.job_id = j.id and v.status <> 'cancelled'
-       order by (v.status = 'done'), v.visit_date desc nulls last limit 1)
-      from jobs j where j.client_id = ${clientId}
-    union all select 'invoice', id, number, total, created_at, null from invoices where client_id = ${clientId}
+    union all select 'quote', id, number, total, created_at from quotes where client_id = ${clientId}
+    union all select 'job', id, number, total, created_at from jobs where client_id = ${clientId}
+    union all select 'invoice', id, number, total, created_at from invoices where client_id = ${clientId}
     order by at desc limit 60
   `;
   const href = (r: (typeof rows)[number]) =>
-    r.kind === "job" ? (r.visit ? `/app/visits/${r.visit}` : null) : r.kind === "invoice" ? `/app/invoices/${r.id}` : `/app/records/${r.kind}/${r.id}`;
+    r.kind === "job" ? `/app/jobs/${r.id}` : r.kind === "invoice" ? `/app/invoices/${r.id}` : `/app/records/${r.kind}/${r.id}`;
   return rows.map((r) => ({
     key: `${r.kind}-${r.id}`,
     label: `${r.kind[0].toUpperCase()}${r.kind.slice(1)} ${r.number}`,
@@ -189,7 +211,7 @@ export async function getClientWork(member: Member, clientId: string): Promise<C
   }));
 }
 
-/** Request or quote as a read-only card: the app has no screen of its own for them. */
+/** Whether the request or quote belongs to the manager's company. */
 export async function ownsRecord(member: Member, kind: "request" | "quote", id: string): Promise<boolean> {
   if (!isUuid(id)) return false;
   const rows = kind === "request"

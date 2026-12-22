@@ -1,12 +1,17 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Banknote, FileText } from "lucide-react";
-import { SendInvoice } from "@/components/app/send-invoice";
+import { Banknote, Eye, FileText } from "lucide-react";
+import { ActionButton } from "@/components/app/action-button";
+import { LinkedRecords } from "@/components/app/linked-records";
+import { EditLines, NotesBox } from "@/components/app/record-sheets";
+import { SendDocument } from "@/components/app/send-document";
+import { outlineButton } from "@/components/app/styles";
 import { Box, PageTitle } from "@/components/app/ui";
+import { amountInput, catalogChoices, lineInputs, sendDraftFor } from "@/lib/app/forms";
+import { setInvoiceStateFromApp } from "@/lib/app/funnel-actions";
 import { getAppInvoice } from "@/lib/app/office";
 import { requireManager } from "@/lib/auth/member";
 import { getCrmClient } from "@/lib/clients/crm-queries";
-import { sql } from "@/lib/db";
 import { getValidAccessToken } from "@/lib/email/google";
 import { formatDateNumericLondon, formatGBP } from "@/lib/format";
 import { getInvoiceTerms } from "@/lib/invoices/queries";
@@ -14,8 +19,6 @@ import { INVOICE_STATUS_META, paymentTermsLabel } from "@/lib/invoices/status";
 import { paymentMethodLabel } from "@/lib/payments/constants";
 import { listInvoicePayments } from "@/lib/payments/queries";
 import { QUOTE_TERMS } from "@/lib/quotes/terms";
-import { buildSendDraft } from "@/lib/send/drafts";
-import { jobRef } from "@/lib/team/time";
 
 export const dynamic = "force-dynamic";
 
@@ -33,20 +36,17 @@ export default async function AppInvoice({
   const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   const inv = await getAppInvoice(member, id);
   if (!inv) notFound();
-  const [payments, terms, prepared, client, visit, gmail] = await Promise.all([
+  const [payments, terms, draft, client, catalog, gmail] = await Promise.all([
     listInvoicePayments(id),
     getInvoiceTerms(inv.message, inv.quote_id, QUOTE_TERMS),
-    buildSendDraft("invoice", id),
+    sendDraftFor("invoice", id),
     getCrmClient(inv.client_id),
-    inv.job_id
-      ? sql<{ id: string }[]>`
-          select id from job_visits where job_id = ${inv.job_id} and status <> 'cancelled'
-          order by (status = 'done'), visit_date desc nulls last limit 1`
-      : [],
+    catalogChoices(member),
     getValidAccessToken(member.companyId).catch(() => null),
   ]);
   const meta = INVOICE_STATUS_META[inv.list_status];
   const open = ["draft", "awaiting_payment", "past_due"].includes(inv.list_status) && inv.balance > 0;
+  const unsettled = ["draft", "sent", "overdue"].includes(inv.status);
   const notes = tab === "notes";
   const rows: [string, string][] = [
     ["Subtotal", formatGBP(inv.subtotal)],
@@ -56,7 +56,7 @@ export default async function AppInvoice({
 
   return (
     <>
-      <PageTitle title={`Invoice ${inv.number}`} subtitle={inv.client_name} back={visit[0] ? `/app/visits/${visit[0].id}` : "/app/search?kind=invoices"} />
+      <PageTitle title={`Invoice ${inv.number}`} subtitle={inv.client_name} back={inv.job_id ? `/app/jobs/${inv.job_id}` : "/app/search?kind=invoices"} />
       <div className="rounded-2xl border border-line bg-card p-4">
         <div className="flex items-start justify-between gap-3">
           <span className={`rounded-full px-3 py-1 text-xs font-bold ${meta.badge}`}>{meta.label}</span>
@@ -67,7 +67,7 @@ export default async function AppInvoice({
         </p>
         {inv.status === "cancelled" ? null : (
           <div className="mt-3 grid grid-cols-2 gap-2">
-            <SendInvoice invoiceId={id} draft={prepared.ok && prepared.draft ? { ...prepared.draft.email, attachment: prepared.draft.attachment } : null} sent={Boolean(inv.sent_at)} connected={Boolean(gmail)} />
+            <SendDocument kind="invoice" id={id} draft={draft} sent={Boolean(inv.sent_at)} connected={Boolean(gmail)} />
             {open ? (
               <Link href={`/app/invoices/${id}/pay`} className="flex h-12 items-center justify-center gap-2 rounded-xl bg-accent px-1 text-sm font-bold text-white">
                 <Banknote size={18} aria-hidden /> Collect Payment
@@ -83,12 +83,15 @@ export default async function AppInvoice({
       </nav>
 
       {notes ? (
-        <Box title="Notes">
-          <p className="whitespace-pre-wrap text-sm text-ink">{inv.notes.trim() || "This invoice has no notes"}</p>
-        </Box>
+        <NotesBox kind="invoice" id={id} notes={inv.notes} />
       ) : (
         <div className="space-y-3">
-          <Box title="Product / Service">
+          <Box
+            title="Product / Service"
+            action={unsettled ? (
+              <EditLines kind="invoice" id={id} lines={lineInputs(inv.lines)} amounts={{ discount: amountInput(inv.discount), tax: amountInput(inv.tax) }} catalog={catalog} />
+            ) : null}
+          >
             <p className="mb-2 text-sm font-bold text-ink">{inv.subject}</p>
             <ul className="space-y-2">
               {inv.lines.map((l, i) => (
@@ -116,9 +119,10 @@ export default async function AppInvoice({
                 <dt>Balance</dt><dd>{formatGBP(inv.status === "cancelled" ? 0 : inv.balance)}</dd>
               </div>
             </dl>
-            <a href={`/app/invoices/${id}/pdf`} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-accent">
-              <FileText size={16} aria-hidden /> View PDF
-            </a>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <a href={`/app/invoices/${id}/pdf`} target="_blank" rel="noreferrer" className={outlineButton}><FileText size={16} aria-hidden /> View PDF</a>
+              <a href={`/i/${id}`} target="_blank" rel="noreferrer" className={outlineButton}><Eye size={16} aria-hidden /> Client view</a>
+            </div>
           </Box>
           <Box title="Contract / Disclaimer">
             <details>
@@ -136,12 +140,22 @@ export default async function AppInvoice({
           </Box>
           <Box title="Client">
             <Link href={`/app/clients/${inv.client_id}`} className="text-[15px] font-bold text-accent underline">{inv.client_name}</Link>
-            {visit[0] ? (
-              <p className="mt-2 text-sm text-ink">
-                From job <Link href={`/app/visits/${visit[0].id}`} className="font-bold text-accent underline">{jobRef(inv.job_number)}</Link>
-              </p>
-            ) : null}
           </Box>
+          <LinkedRecords clientId={inv.client_id} quoteId={inv.quote_id} jobId={inv.job_id} invoiceId={id} current={id} />
+          <div className="grid grid-cols-2 gap-2">
+            {inv.status === "draft" ? <ActionButton run={setInvoiceStateFromApp.bind(null, id, "mark_sent")}>Mark as sent</ActionButton> : null}
+            {unsettled ? (
+              <ActionButton run={setInvoiceStateFromApp.bind(null, id, "close")} confirm={`Close invoice ${inv.number} as paid, without recording a payment?`}>Close invoice</ActionButton>
+            ) : null}
+            {inv.status !== "draft" && unsettled && inv.balance > 0 ? (
+              <ActionButton run={setInvoiceStateFromApp.bind(null, id, "bad_debt")} confirm={`Write off the balance of invoice ${inv.number} as bad debt?`}>Bad debt</ActionButton>
+            ) : null}
+            {unsettled ? (
+              <ActionButton run={setInvoiceStateFromApp.bind(null, id, "void")} confirm={`Void invoice ${inv.number}?`}>Void</ActionButton>
+            ) : inv.status === "cancelled" ? null : (
+              <ActionButton run={setInvoiceStateFromApp.bind(null, id, "reopen")} confirm={`Re-open invoice ${inv.number}?`}>Re-open</ActionButton>
+            )}
+          </div>
         </div>
       )}
     </>

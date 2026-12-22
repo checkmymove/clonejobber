@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { PlusButton } from "@/components/app/plus-button";
 import { TabBar } from "@/components/app/tab-bar";
+import { RefreshOnReturn } from "@/components/refresh-on-return";
 import { requireMember } from "@/lib/auth/member";
 
 export const metadata: Metadata = {
@@ -22,7 +23,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <>
       <main className="mx-auto min-h-dvh max-w-lg px-4 pb-40 md:max-w-3xl pt-[calc(env(safe-area-inset-top)+1rem)]">{children}</main>
-      <PlusButton manager={manager} desktop={member.desktop} />
+      <PlusButton manager={manager} />
+      <RefreshOnReturn />
       <TabBar manager={manager} />
     </>
   );

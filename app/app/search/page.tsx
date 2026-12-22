@@ -1,24 +1,29 @@
 import Link from "next/link";
 import { ChevronRight, Phone } from "lucide-react";
+import { outlineButton } from "@/components/app/styles";
 import { SearchBox } from "@/components/app/search-box";
-import { SEARCH_KINDS, searchApp, type SearchHit } from "@/lib/app/office";
+import { SEARCH_KINDS, SEARCH_PAGE, searchApp, type SearchHit } from "@/lib/app/office";
 import { requireManager } from "@/lib/auth/member";
 import { formatDateNumericLondon, formatGBP } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-const LABEL: Record<string, string> = { clients: "Client", requests: "Request", quotes: "Quote", jobs: "Job", invoices: "Invoice", expenses: "Expense" };
+const LABEL: Record<string, string> = { clients: "Client", requests: "Request", quotes: "Quote", jobs: "Job", invoices: "Invoice", payments: "Payment", expenses: "Expense" };
 
-export default async function AppSearch({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string }> }) {
+export default async function AppSearch({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string; status?: string; show?: string }> }) {
   const member = await requireManager();
   const params = await searchParams;
   const q = (params.q ?? "").trim().slice(0, 100);
   const kind = SEARCH_KINDS.find((k) => k.key === params.kind)?.key ?? null;
-  const hits = await searchApp(member, q, kind);
-  const href = (key: string | null) => {
+  const status = kind && params.status ? params.status.slice(0, 40) : null;
+  const show = Math.min(1000, Math.max(SEARCH_PAGE, Number(params.show) || SEARCH_PAGE));
+  const { hits, total, all, statuses } = await searchApp(member, q, kind, status, show);
+  const href = (key: string | null, state: string | null = null, more = 0) => {
     const query = new URLSearchParams();
     if (q) query.set("q", q);
     if (key) query.set("kind", key);
+    if (state) query.set("status", state);
+    if (more) query.set("show", String(more));
     return `/app/search?${query}`;
   };
   const chip = (current: boolean) =>
@@ -34,11 +39,22 @@ export default async function AppSearch({ searchParams }: { searchParams: Promis
           <Link replace key={k.key} href={href(k.key)} aria-current={kind === k.key ? "true" : undefined} className={chip(kind === k.key)}>{k.label}</Link>
         ))}
       </nav>
+      {statuses.length ? (
+        <nav aria-label="Status" className="-mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+          <Link replace href={href(kind)} aria-current={status ? undefined : "true"} className={chip(!status)}>Any status ({all})</Link>
+          {statuses.map((x) => (
+            <Link replace key={x.key} href={href(kind, x.key)} aria-current={status === x.key ? "true" : undefined} className={chip(status === x.key)}>{x.label} ({x.n})</Link>
+          ))}
+        </nav>
+      ) : null}
       <h2 className="mt-4 text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">{q ? "Results" : "Recently active"}</h2>
       {hits.length === 0 ? <p className="mt-2 rounded-2xl border border-line bg-card p-4 text-sm text-ink-soft">Nothing found.</p> : null}
       <ul className="mt-2 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card empty:hidden">
         {hits.map((h) => <Hit key={`${h.kind}-${h.id}`} hit={h} />)}
       </ul>
+      {total > hits.length ? (
+        <Link replace scroll={false} href={href(kind, status, show + SEARCH_PAGE)} className={`${outlineButton} mt-3`}>Show more ({total - hits.length})</Link>
+      ) : null}
     </>
   );
 }

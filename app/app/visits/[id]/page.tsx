@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Phone, ReceiptText } from "lucide-react";
+import { ArrowLeft, Briefcase, Phone, ReceiptText } from "lucide-react";
 import { PhotoGrid } from "@/components/app/photo-grid";
 import { StopsBox } from "@/components/app/stops-box";
 import { Box } from "@/components/app/ui";
@@ -40,7 +40,7 @@ export default async function AppVisitPage({ params }: { params: Promise<{ id: s
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-extrabold tracking-tight text-ink">Job · {job.clientName}</h1>
           <p className="text-sm font-semibold text-ink-soft">{job.service}</p>
-          {current ? <p className="mt-1 text-sm font-bold text-ink">{when(current)}</p> : null}
+          {current ? <p className="mt-1 text-sm font-bold text-ink">{[current.title, when(current)].filter(Boolean).join(" · ")}</p> : null}
         </div>
         {phone ? (
           <a href={`tel:${phone}`} aria-label={`Call ${job.clientName}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent text-white">
@@ -67,6 +67,11 @@ export default async function AppVisitPage({ params }: { params: Promise<{ id: s
             notes={job.notes}
             visit={
               <div className="space-y-3">
+                {job.office ? (
+                  <Link href={`/app/jobs/${job.office.jobId}`} className="flex items-center gap-2 rounded-2xl border border-line bg-card p-4 text-sm font-bold text-ink">
+                    <Briefcase size={18} aria-hidden /> Open the whole job
+                  </Link>
+                ) : null}
                 {job.office?.invoiceId ? (
                   <Link href={`/app/invoices/${job.office.invoiceId}`} className="flex items-center gap-2 rounded-2xl border border-line bg-card p-4 text-sm font-bold text-ink">
                     <ReceiptText size={18} aria-hidden /> Open invoice
@@ -100,7 +105,7 @@ export default async function AppVisitPage({ params }: { params: Promise<{ id: s
                   <ul className="space-y-2">
                     {job.visits.map((v) => (
                       <li key={v.id} className="text-sm text-ink">
-                        <span className="font-bold">{when(v)}</span>
+                        <span className="font-bold">{[v.title, when(v)].filter(Boolean).join(" · ")}</span>
                         {v.done ? " · ✓ Done" : ""}
                         {v.instructions ? <span className="block whitespace-pre-wrap text-ink-soft">{v.instructions}</span> : null}
                       </li>
@@ -111,6 +116,20 @@ export default async function AppVisitPage({ params }: { params: Promise<{ id: s
                 <Box title="Team">
                   <p className="text-sm text-ink">{team.length ? team.join(", ") : "Nobody assigned yet."}</p>
                 </Box>
+
+                {job.packing || job.hours ? (
+                  <Box title="Move">
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm text-ink">
+                      {job.hours ? <><dt className="text-ink-soft">Hours needed</dt><dd className="text-right font-semibold">{job.hours}</dd></> : null}
+                      {job.packing ? (
+                        <>
+                          <dt className="text-ink-soft">Packing service</dt><dd className="text-right font-semibold">{job.packing.service ? "Yes" : "No"}</dd>
+                          <dt className="text-ink-soft">Boxes and materials</dt><dd className="text-right font-semibold">{job.packing.materials ? "Yes" : "No"}</dd>
+                        </>
+                      ) : null}
+                    </dl>
+                  </Box>
+                ) : null}
 
                 <Box title="Inventory list">
                   <p className="whitespace-pre-wrap text-sm text-ink">{job.inventory || "—"}</p>

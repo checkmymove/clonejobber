@@ -356,7 +356,7 @@ export async function updateRequestStatus(
   requestId: string,
   status: string,
 ): Promise<{ ok: boolean; message?: string }> {
-  await requireAdmin();
+  await requireManager();
   if (!(VALID_STATUSES as readonly string[]).includes(status)) {
     return { ok: false, message: "Invalid status" };
   }
@@ -552,7 +552,7 @@ async function persistAdminRequest(
   requestId: string,
   input: AdminRequestUpdateInput,
 ): Promise<SubmitResult> {
-  await requireAdmin();
+  await requireManager();
   const { validateAdminRequest } = await import("@/lib/funnel/validation");
   const { getCompanyId } = await import("@/lib/company");
   const errors = validateAdminRequest(input);

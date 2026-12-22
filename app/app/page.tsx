@@ -6,7 +6,7 @@ import { VisitCard } from "@/components/app/visit-card";
 import { getOfficeSummary } from "@/lib/app/office";
 import { visitPins } from "@/lib/app/pins";
 import { getAppDay, getWeekTime } from "@/lib/app/queries";
-import { requireMember, type Member } from "@/lib/auth/member";
+import { requireMember } from "@/lib/auth/member";
 import { formatGBP } from "@/lib/format";
 import { prettyDay, weekDays } from "@/lib/schedule/dates";
 import { formatHoursMinutes } from "@/lib/team/time";
@@ -51,11 +51,11 @@ export default async function AppHome() {
         <DayCarousel pins={visitPins(data.visits)} first={next?.id ?? null} ids={data.visits.map((v) => v.id)}>
           {[
             ...data.visits.map((v) => <VisitCard key={v.id} visit={v} now={data.now} fill />),
-            ...(member.desktop ? [<NewJobCard key="new" />] : []),
+            ...(office ? [<NewJobCard key="new" />] : []),
           ]}
         </DayCarousel>
       )}
-      {count === 0 && member.desktop ? <div className="mt-3"><NewJobCard /></div> : null}
+      {count === 0 && office ? <div className="mt-3"><NewJobCard /></div> : null}
 
       <div className="mt-5 space-y-3">
         <Box title="This week">
@@ -65,7 +65,7 @@ export default async function AppHome() {
           </p>
           <Link href="/app/timesheet?tab=log" className="mt-1 inline-block py-1 text-sm font-bold text-accent">View timesheet</Link>
         </Box>
-        {office ? <Office summary={office} member={member} /> : null}
+        {office ? <Office summary={office} /> : null}
       </div>
     </>
   );
@@ -73,7 +73,7 @@ export default async function AppHome() {
 
 function NewJobCard() {
   return (
-    <Link href="/servicos/novo" className="flex h-full min-h-24 items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line p-4 text-sm font-bold text-accent">
+    <Link href="/app/new/job" className="flex h-full min-h-24 items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line p-4 text-sm font-bold text-accent">
       <Plus size={18} aria-hidden /> Schedule a New Job
     </Link>
   );
@@ -88,14 +88,12 @@ function Change({ value }: { value: number | null }) {
   );
 }
 
-function Office({ summary, member }: { summary: Awaited<ReturnType<typeof getOfficeSummary>>; member: Member }) {
+function Office({ summary }: { summary: Awaited<ReturnType<typeof getOfficeSummary>> }) {
   const open = summary.todo.filter((t) => t.n > 0);
-  // The owner goes to the filtered desktop list; a team admin to the same records in Search.
-  const desktop: Record<string, string> = {
-    quotes: "/cotacoes?status=changes", jobs: "/servicos?status=action_required",
-    awaiting: "/faturas?status=awaiting_payment", past_due: "/faturas?status=past_due",
+  const list: Record<string, string> = {
+    quotes: "quotes&status=changes", jobs: "jobs&status=action_required",
+    awaiting: "invoices&status=awaiting_payment", past_due: "invoices&status=past_due",
   };
-  const inApp: Record<string, string> = { quotes: "quotes", jobs: "jobs", awaiting: "invoices", past_due: "invoices" };
   return (
     <>
       <Box title="To do">
@@ -103,7 +101,7 @@ function Office({ summary, member }: { summary: Awaited<ReturnType<typeof getOff
         <ul className="divide-y divide-line">
           {open.map((t) => (
             <li key={t.key}>
-              <Link href={member.desktop ? desktop[t.key] : `/app/search?kind=${inApp[t.key]}`} className="flex min-h-12 items-center gap-3 py-2 text-sm text-ink">
+              <Link href={`/app/search?kind=${list[t.key]}`} className="flex min-h-12 items-center gap-3 py-2 text-sm text-ink">
                 <span className="grid h-7 min-w-7 place-items-center rounded-full bg-accent-soft px-2 text-xs font-extrabold text-accent">{t.n}</span>
                 <span className="min-w-0 flex-1 font-semibold">{t.label}</span>
                 <span className="font-bold">{formatGBP(t.total)}</span>

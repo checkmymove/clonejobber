@@ -2,7 +2,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { fieldTablesReady } from "@/lib/app/access";
 
-export type FieldSignature = { id: string; signed: boolean; statement: string; skipReason: string; by: string; at: string };
+export type FieldSignature = { id: string; visitId: string; signed: boolean; statement: string; skipReason: string; by: string; at: string };
 export type FieldNote = { id: string; content: string; author: string; at: string; photos: { href: string; name: string }[] };
 
 /** Signatures, notes and photos of a job, for the desktop job page (the owner only). */
@@ -10,7 +10,7 @@ export async function getJobFieldWork(jobId: string): Promise<{ signatures: Fiel
   if (!(await fieldTablesReady())) return { signatures: [], notes: [] };
   const [signatures, notes] = await Promise.all([
     sql<(Omit<FieldSignature, "at"> & { at: Date })[]>`
-      select id, image is not null as signed, statement, skip_reason as "skipReason",
+      select id, visit_id as "visitId", image is not null as signed, statement, skip_reason as "skipReason",
              collected_by_name as by, collected_at as at
       from visit_signatures where job_id = ${jobId} order by collected_at desc
     `,

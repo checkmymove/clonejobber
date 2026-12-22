@@ -15,6 +15,8 @@ export type VisitSaveInput = {
   memberIds: string[];
   /** "Packing service" or "Collection" on a job with packing; kept as is when omitted. */
   title?: string;
+  /** What the crew reads on the visit; kept as is when omitted. */
+  instructions?: string;
 };
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -39,6 +41,8 @@ export async function saveJobVisit(
   const anytime = !start;
   const title = input.title === undefined ? null : input.title.trim().slice(0, 120);
 
+  const instructions = input.instructions === undefined ? null : input.instructions.trim().slice(0, 5000);
+
   return sql.begin(async (tx) => {
     const job = await tx<{ id: string; number: string; approved: boolean }[]>`
       select j.id, j.number,
@@ -54,7 +58,8 @@ export async function saveJobVisit(
       const updated = await tx`
         update job_visits set
           visit_date = ${input.date}, start_time = ${start}, end_time = ${anytime ? "" : end},
-          anytime = ${anytime}, later = false, title = coalesce(${title}, title)
+          anytime = ${anytime}, later = false, title = coalesce(${title}, title),
+          instructions = coalesce(${instructions}, instructions)
         where id = ${visitId} and job_id = ${jobId}
         returning id
       `;
@@ -63,9 +68,9 @@ export async function saveJobVisit(
       const sort = await tx<{ n: number }[]>`select count(*)::int as n from job_visits where job_id = ${jobId}`;
       const created = await tx<{ id: string }[]>`
         insert into job_visits
-          (job_id, title, visit_date, start_time, end_time, anytime, later, confirmed_by_client, sort)
+          (job_id, title, visit_date, start_time, end_time, anytime, later, instructions, confirmed_by_client, sort)
         values
-          (${jobId}, ${title ?? ""}, ${input.date}, ${start}, ${anytime ? "" : end}, ${anytime}, false,
+          (${jobId}, ${title ?? ""}, ${input.date}, ${start}, ${anytime ? "" : end}, ${anytime}, false, ${instructions ?? ""},
            ${job[0].approved}, ${sort[0]?.n ?? 0})
         returning id
       `;

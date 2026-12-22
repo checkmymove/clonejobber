@@ -1,23 +1,22 @@
 import { NewRequestForm } from "@/components/app/new-request-form";
 import { PageTitle } from "@/components/app/ui";
+import { clientChoices } from "@/lib/app/forms";
 import { requireManager } from "@/lib/auth/member";
-import { listClientsForSelect } from "@/lib/clients/queries";
 import { getActiveServices } from "@/lib/requests/company";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewRequestPage() {
+export default async function NewRequestPage({ searchParams }: { searchParams: Promise<{ clientId?: string }> }) {
   const member = await requireManager();
-  const [clients, services] = await Promise.all([listClientsForSelect(member.companySlug), getActiveServices(member.companyId)]);
+  const { clientId } = await searchParams;
+  const [clients, services] = await Promise.all([clientChoices(member), getActiveServices(member.companyId)]);
   return (
     <>
-      <PageTitle title="New request" back="/app" />
+      <PageTitle title="New request" back={clientId ? `/app/clients/${clientId}` : "/app"} />
       <NewRequestForm
-        clients={clients.map((c) => ({
-          id: c.id, name: `${c.first_name} ${c.last_name}`.trim() || c.email, phone: c.phone,
-          address: c.address_line ?? "", postcode: c.postcode ?? "",
-        }))}
+        clients={clients}
         services={services.map((s) => ({ id: s.id, name: s.name }))}
+        initialClient={clients.find((c) => c.id === clientId) ?? null}
       />
     </>
   );

@@ -103,6 +103,14 @@ try {
         editedQuoteRow.inventory === "Sofa, boxes, fridge" &&
         editedQuoteRow.message === "Hello",
     );
+    const [move] = await tx`
+      insert into requests (number, company_id, client_id, status, inventory_description, terms_accepted_at, idempotency_key)
+      values ('REQ-ENGINE-T', ${company.id}, ${client.id}, 'new', 'Sofa', now(), gen_random_uuid()) returning id`;
+    const inventoryOf = async () => (await tx`select inventory_description as text from requests where id = ${move.id}`)[0].text;
+    const linked = await persistQuote(tx, company.id, { ...quoteInput, requestId: move.id, inventory: "Sofa\nPiano" });
+    check("quote inventory reaches the request the crew reads", linked.ok && (await inventoryOf()) === "Sofa\nPiano");
+    await updateQuoteDocument(tx, company.id, linked.id, { ...quoteInput, requestId: move.id, inventory: "" });
+    check("an empty quote inventory keeps the request's", (await inventoryOf()) === "Sofa\nPiano");
     const [editedLine] = await tx`select count(*)::int as n from quote_line_items where quote_id = ${quote.id}`;
     check("edited quote replaced line items", editedLine.n === 1);
 

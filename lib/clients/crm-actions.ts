@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/auth/session";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { COMPANY_SLUG } from "@/lib/company";
 import { sql } from "@/lib/db";
 import { MAX_FILE_SIZE_BYTES } from "@/lib/requests/constants";
 import { sniffImageMime } from "@/lib/requests/validation";
@@ -34,7 +35,8 @@ export interface ActionResult {
 
 async function mustOwn(clientId: string): Promise<string | null> {
   const rows = await sql<{ company_id: string }[]>`
-    select company_id from clients where id = ${clientId} limit 1
+    select c.company_id from clients c join companies co on co.id = c.company_id
+    where c.id::text = ${clientId} and co.slug = ${COMPANY_SLUG} limit 1
   `;
   return rows[0]?.company_id ?? null;
 }
@@ -51,7 +53,7 @@ export async function updateProfile(
   _prev: ActionResult,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  await requireManager();
   const input: ProfileInput = {
     title: String(formData.get("title") ?? ""),
     firstName: String(formData.get("firstName") ?? ""),
@@ -119,7 +121,7 @@ export async function addProperty(
   _prev: ActionResult,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  await requireManager();
   const input: PropertyInput = {
     label: String(formData.get("label") ?? "Other"),
     addressLine: String(formData.get("addressLine") ?? ""),
@@ -165,7 +167,7 @@ export async function updateProperty(
   _prev: ActionResult,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  await requireManager();
   const input: PropertyInput = {
     label: String(formData.get("label") ?? "Other"),
     addressLine: String(formData.get("addressLine") ?? ""),

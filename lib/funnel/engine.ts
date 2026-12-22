@@ -25,6 +25,19 @@ export type ActionResult = {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
 
+/**
+ * The crew reads the request's inventory list, so a list written on the quote goes there too.
+ * An empty one never wipes what the client sent.
+ */
+async function shareInventory(db: Db, quoteId: string, inventory: string): Promise<void> {
+  if (!inventory) return;
+  await db`
+    update requests r set inventory_description = ${inventory}, updated_at = now()
+    from quotes q
+    where q.id = ${quoteId} and r.id = q.request_id and r.inventory_description is distinct from ${inventory}
+  `;
+}
+
 export async function persistQuote(
   db: Db,
   companyId: string,
@@ -73,6 +86,7 @@ export async function persistQuote(
          ${l.unitPrice}, ${l.total}, ${i})
     `;
   }
+  await shareInventory(db, rows[0].id, inventory);
   if (requestId) {
     await db`
       update requests set status = 'quoted', updated_at = now()
@@ -244,8 +258,9 @@ export async function persistJob(
   const windowEnd = first?.anytime || first?.later ? "" : first?.end || "";
   const title = input.title.trim() || "Job";
 
-  let pickup = "";
-  let delivery = "";
+  // Without a request, the addresses typed on the job itself (field app › New job).
+  let pickup = input.pickupAddress?.trim().slice(0, 500) ?? "";
+  let delivery = input.deliveryAddress?.trim().slice(0, 500) ?? "";
   if (input.requestId) {
     const locs = await db`
       select kind, address, postcode from request_locations
@@ -652,6 +667,7 @@ export async function updateQuoteDocument(
       updated_at = now()
     where id = ${quoteId}
   `;
+  await shareInventory(db, quoteId, inventory);
   await db`delete from quote_line_items where quote_id = ${quoteId}`;
   for (let i = 0; i < parsed.length; i++) {
     const l = parsed[i];

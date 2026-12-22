@@ -52,7 +52,7 @@ export async function savePendingSchedule(opts: { allowEmpty?: boolean } = {}): 
 }
 
 /** What one editor saves: the visit's date, times and team. */
-export type VisitValues = { date: string; start: string; end: string; memberIds: string[] };
+export type VisitValues = { date: string; start: string; end: string; memberIds: string[]; instructions: string };
 
 /** Saves one visit: to the job (job page) or to the form's draft (convert quote to job). */
 type PersistVisit = (visit: ScheduleVisit | null, values: VisitValues, newTitle?: string) => Promise<SaveResult>;
@@ -136,6 +136,7 @@ function VisitEditor({
     setEndRaw(value);
     setEndTouched(true);
   };
+  const [instructions, setInstructions] = useState(visit?.instructions ?? "");
   const [members, setMembers] = useState<string[]>(visit?.memberIds ?? []);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -149,7 +150,7 @@ function VisitEditor({
     }
     setPending(true);
     setMessage(null);
-    const result = await persist(visit, { date, start, end, memberIds: members }, newTitle);
+    const result = await persist(visit, { date, start, end, memberIds: members, instructions }, newTitle);
     setPending(false);
     if (!result.ok) {
       setMessage(result.message ?? "Could not save.");
@@ -215,6 +216,17 @@ function VisitEditor({
           })}
         </div>
       )}
+
+      <label className="mt-4 block">
+        <span className="mb-1 block text-[13px] text-ink-soft">Instructions for the team (shown in their app)</span>
+        <textarea
+          value={instructions}
+          onChange={(e) => setInstructions(e.target.value)}
+          rows={2}
+          maxLength={5000}
+          className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+        />
+      </label>
 
       {message ? <p className="mt-3 text-sm font-semibold text-rose-700">{message}</p> : null}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
