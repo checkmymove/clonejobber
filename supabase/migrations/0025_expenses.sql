@@ -15,13 +15,15 @@ create table if not exists expenses (
   updated_at timestamptz not null default now()
 );
 
+-- migrate.mjs re-applies every file, so this list also has the values added later.
 alter table expenses drop constraint if exists expenses_category_check;
 alter table expenses add constraint expenses_category_check
-  check (category in ('fuel', 'van_hire', 'materials', 'equipment', 'tolls_parking',
-                      'insurance', 'marketing', 'subcontractors', 'office', 'other'));
+  check (category in ('fuel', 'van_hire', 'materials', 'food', 'equipment', 'tolls_parking',
+                      'insurance', 'marketing', 'subcontractors', 'office', 'rent',
+                      'vehicle_finance', 'utilities', 'other'));
 alter table expenses drop constraint if exists expenses_payment_method_check;
 alter table expenses add constraint expenses_payment_method_check
-  check (payment_method in ('card', 'bank_transfer', 'cash', 'other'));
+  check (payment_method in ('card', 'bank_transfer', 'direct_debit', 'cash', 'other'));
 
 create index if not exists expenses_company_spent_idx on expenses (company_id, spent_on desc);
 create index if not exists expenses_job_idx on expenses (job_id);

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Building2, Users } from "lucide-react";
 import { signOut } from "@/lib/auth/actions";
 import { requireMember } from "@/lib/auth/member";
 
@@ -16,6 +17,16 @@ export default async function AppMore() {
           {member.role === "admin" ? "Admin" : "Team member"} · {member.companyName}
         </p>
       </div>
+      {member.role === "admin" ? (
+        <nav aria-label="Business" className="mt-3 divide-y divide-line rounded-2xl border border-line bg-card px-4">
+          <Link href="/app/more/team" className="flex min-h-14 items-center gap-3 text-sm font-bold text-ink">
+            <Users size={18} className="text-accent" aria-hidden /> Manage team
+          </Link>
+          <Link href="/app/more/company" className="flex min-h-14 items-center gap-3 text-sm font-bold text-ink">
+            <Building2 size={18} className="text-accent" aria-hidden /> Company details
+          </Link>
+        </nav>
+      ) : null}
       {member.desktop ? (
         <Link href="/" className="mt-3 block rounded-2xl border border-line bg-card p-4 text-sm font-bold text-ink">
           Open the desktop dashboard

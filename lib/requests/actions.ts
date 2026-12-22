@@ -1,5 +1,6 @@
 "use server";
 
+import { requireManager } from "@/lib/auth/member";
 import { requireAdmin } from "@/lib/auth/session";
 import { isUniqueViolation } from "@/lib/funnel/engine";
 
@@ -413,7 +414,7 @@ type AdminRequestWriteInput = {
 };
 
 async function persistNewAdminRequest(input: AdminRequestWriteInput): Promise<SubmitResult> {
-  await requireAdmin();
+  await requireManager();
   const { validateAdminRequest } = await import("@/lib/funnel/validation");
   const { getCompanyId } = await import("@/lib/company");
   const errors = validateAdminRequest(input);
@@ -538,6 +539,11 @@ export async function createAdminRequest(
   const created = await persistNewAdminRequest(input);
   if (!created.ok || !created.requestId) return created;
   redirect(`/solicitacoes/${created.requestId}`);
+}
+
+/** The field app's New request: the same request, without opening its desktop page. */
+export async function createRequestFromApp(input: AdminRequestWriteInput): Promise<SubmitResult> {
+  return persistNewAdminRequest(input);
 }
 
 type AdminRequestUpdateInput = AdminRequestWriteInput;

@@ -72,3 +72,10 @@ export async function requireMember(): Promise<Member> {
   if (!member) redirect("/login?error=access");
   return member;
 }
+
+/** Owners and admins only: invoices, payments, search and everything else with money in it. */
+export async function requireManager(): Promise<Member> {
+  const member = await requireMember();
+  if (member.role !== "admin") redirect("/app");
+  return member;
+}

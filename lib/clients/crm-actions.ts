@@ -1,5 +1,6 @@
 "use server";
 
+import { requireManager } from "@/lib/auth/member";
 import { requireAdmin } from "@/lib/auth/session";
 
 import { revalidatePath } from "next/cache";
@@ -644,7 +645,7 @@ export async function createClientQuick(
   client?: QuickClient;
   existing?: QuickClient;
 }> {
-  await requireAdmin();
+  await requireManager();
   const { getCompanyId } = await import("@/lib/company");
   const { COMPANY_SLUG } = await import("@/lib/company");
   const companyId = await getCompanyId(COMPANY_SLUG);

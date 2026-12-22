@@ -182,3 +182,12 @@ Fonte: conta Jobber da Moving London no Chrome do utilizador via CDP (aba nova, 
 - The property chosen on the quote stays on the job and the invoice made from it.
 
 Job To Go: the address on the client card is clickable and lists the client's properties, then every collection/delivery address of their requests and jobs (newest first). The pick is saved in `quotes.property_address` and copied to `jobs` and `invoices` (migration 0033). A quote made from a request still takes the request's collection address.
+
+## App móvel e permissões (observado em modo leitura, dezembro de 2026)
+
+- Perfis de permissão: Field crew, Senior field crew, Crew lead, Manager e Custom.
+- **Field crew:** vê a própria agenda e conclui os seus serviços, usa o próprio timer, põe notas e fotos nos seus jobs. Não vê a agenda dos outros, não altera a agenda, não cria nem edita timesheets e não vê preços.
+- Um job concluído pela equipa fica em Action Required: quem fecha e fatura é o escritório.
+- Uma nota tem autor, data, ligação ao registo e localização.
+- O checklist do serviço é um job form anexado automaticamente à visita.
+- Rotas: `/manage_team/<id>`, `/job_forms`, `/timesheets` (`/approvals`, `/payroll`), `/schedule/month/…`, `/jobs/<id>`, `/invoices/<id>`, `/payments/new`, `/expenses`.

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { PlusButton } from "@/components/app/plus-button";
 import { TabBar } from "@/components/app/tab-bar";
 import { requireMember } from "@/lib/auth/member";
 
@@ -16,11 +17,13 @@ export const viewport: Viewport = {
 };
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  await requireMember();
+  const member = await requireMember();
+  const manager = member.role === "admin";
   return (
     <>
-      <main className="mx-auto min-h-dvh max-w-lg px-4 pb-28 pt-[calc(env(safe-area-inset-top)+1rem)]">{children}</main>
-      <TabBar />
+      <main className="mx-auto min-h-dvh max-w-lg px-4 pb-40 md:max-w-3xl pt-[calc(env(safe-area-inset-top)+1rem)]">{children}</main>
+      <PlusButton manager={manager} desktop={member.desktop} />
+      <TabBar manager={manager} />
     </>
   );
 }

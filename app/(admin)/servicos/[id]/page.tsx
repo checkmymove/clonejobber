@@ -43,6 +43,7 @@ import { Card, buttonOutline } from "@/components/ui";
 import { ShellPageHeader } from "@/components/layout/shell-header";
 import { LabourCard } from "@/components/team/labour-card";
 import { JobExpensesCard } from "@/components/jobs/job-expenses-card";
+import { FieldWorkCard } from "@/components/jobs/field-work-card";
 import { JobProfitCard } from "@/components/jobs/job-profit-card";
 import { listJobExpenses } from "@/lib/expenses/queries";
 import { JobScheduleCard } from "@/components/jobs/job-schedule-card";
@@ -381,6 +382,7 @@ export default async function ServicoDetailPage({ params }: { params: Promise<{ 
         </CollapsibleSection>
 
         {snapshot && request ? <RequestInventoryCard snapshot={snapshot} files={request.files} /> : null}
+        <FieldWorkCard jobId={j.id} />
         <JobTermsCard id={j.id} terms={terms} />
         <NotesCard kind="job" id={j.id} notes={j.notes} />
         <SentCard kind="job" id={j.id} />

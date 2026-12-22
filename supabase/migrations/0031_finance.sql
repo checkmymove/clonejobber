@@ -51,7 +51,7 @@ on conflict (company_id, method, name) do nothing;
 -- ------------------------------------------------------------------- payments
 alter table payments drop constraint if exists payments_method_check;
 alter table payments add constraint payments_method_check
-  check (method in ('bank_transfer', 'card', 'cash', 'cheque', 'paypal', 'stripe', 'other'));
+  check (method in ('bank_transfer', 'card', 'cash', 'cheque', 'paypal', 'stripe', 'payment_link', 'other'));
 
 -- A payment keeps its account: an account in use is archived, never deleted.
 alter table payments

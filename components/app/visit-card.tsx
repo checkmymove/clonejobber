@@ -9,14 +9,15 @@ const STATUS: Partial<Record<AppVisit["status"], { label: string; className: str
   overdue: { label: "Late", className: "bg-rose-100 text-rose-700" },
 };
 
-export function VisitCard({ visit, now }: { visit: AppVisit; now: string }) {
+/** `fill` stretches it to its row, so cards side by side share one height. */
+export function VisitCard({ visit, now, fill = false }: { visit: AppVisit; now: string; fill?: boolean }) {
   const status = STATUS[visit.status];
   const running = visit.people.map((p) => p.runningSince).filter(Boolean)[0] ?? null;
   const time = visit.window.anytime
     ? "Anytime"
     : [visit.window.start, visit.window.end].filter(Boolean).map(formatClock12).join(" – ");
   const body = (
-    <article className="rounded-2xl border border-line bg-card p-4">
+    <article className={`rounded-2xl border border-line bg-card p-4 ${fill ? "h-full" : ""}`}>
       <div className="flex items-start justify-between gap-3">
         <h3 className="min-w-0 text-[15px] font-extrabold text-ink">
           {visit.clientName || visit.title} <span className="font-semibold text-ink-soft">· {visit.service}</span>
@@ -30,10 +31,13 @@ export function VisitCard({ visit, now }: { visit: AppVisit; now: string }) {
           />
         ) : null}
       </div>
-      <p className="mt-1 flex items-center gap-2 text-sm font-semibold text-ink-soft">
+      <p className="mt-1 flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-soft">
         {time}
         {status ? (
           <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${status.className}`}>{status.label}</span>
+        ) : null}
+        {visit.unsigned ? (
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">Checklist incomplete</span>
         ) : null}
       </p>
       {visit.address ? <p className="mt-2 text-sm text-ink"><span className="font-bold">From </span>{visit.address}</p> : null}
@@ -50,7 +54,7 @@ export function VisitCard({ visit, now }: { visit: AppVisit; now: string }) {
     </article>
   );
   return visit.open ? (
-    <Link href={`/app/visits/${visit.id}`} className="block">
+    <Link href={`/app/visits/${visit.id}`} className={fill ? "block h-full" : "block"}>
       {body}
     </Link>
   ) : (

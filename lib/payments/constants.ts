@@ -1,6 +1,6 @@
 /** Payment vocabulary shared by server and client code (Jobber "Create a payment record"). */
 
-// The six fixed methods, in Finance › Payment methods order. Bank transfer and card also
+// The seven fixed methods, in Finance › Payment methods order. Bank transfer and card also
 // carry the account the money went to (see PaymentAccount).
 export const PAYMENT_METHODS = [
   { value: "bank_transfer", label: "Bank transfer" },
@@ -9,6 +9,7 @@ export const PAYMENT_METHODS = [
   { value: "cheque", label: "Cheque" },
   { value: "paypal", label: "PayPal" },
   { value: "stripe", label: "Stripe" },
+  { value: "payment_link", label: "Payment link" },
 ] as const;
 
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]["value"];

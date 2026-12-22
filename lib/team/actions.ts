@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireManager } from "@/lib/auth/member";
 import { requireAdmin } from "@/lib/auth/session";
 import { getCompanyId } from "@/lib/company";
 import { sql } from "@/lib/db";
@@ -16,9 +17,8 @@ import {
   type EntryTimingInput,
   type ManualEntryInput,
 } from "./time";
+import { startClock, stopClock, syncAssigneeText } from "./clock";
 import { parseHourlyRate, validateMember, type MemberInput } from "./member";
-
-type Db = any;
 
 export type TeamActionResult = { ok: boolean; message?: string };
 
@@ -36,6 +36,13 @@ async function companyOrFail(): Promise<string | null> {
   return getCompanyId();
 }
 
+/** For what the field app offers too: the owner, or a team admin signed in to the app. */
+async function managerOrFail(): Promise<{ companyId: string; actor: string }> {
+  const member = await requireManager();
+  // Written to the entry's history. The owner's own edits keep the name it already used.
+  return { companyId: member.companyId, actor: member.desktop ? "" : member.name };
+}
+
 async function visitJob(companyId: string, visitId: string): Promise<string | null> {
   const rows = await sql<{ job_id: string }[]>`
     select v.job_id from job_visits v
@@ -49,19 +56,6 @@ async function visitJob(companyId: string, visitId: string): Promise<string | nu
 async function memberExists(companyId: string, memberId: string): Promise<boolean> {
   const rows = await sql`select 1 from team_members where id = ${memberId} and company_id = ${companyId}`;
   return rows.length > 0;
-}
-
-/** Keeps job_visits.assignee (read by Schedule) in step with the assignment table. */
-async function syncAssigneeText(tx: Db, visitId: string) {
-  await tx`
-    update job_visits v
-    set assignee = coalesce((
-      select string_agg(m.name, ', ' order by m.sort, m.name)
-      from job_visit_members vm join team_members m on m.id = vm.member_id
-      where vm.visit_id = v.id
-    ), '')
-    where v.id = ${visitId}
-  `;
 }
 
 export async function assignVisitMembersAction(
@@ -96,24 +90,7 @@ export async function clockInAction(memberId: string, visitId: string): Promise<
   const jobId = await visitJob(companyId, visitId);
   if (!jobId) return { ok: false, message: "Visit not found." };
   if (!(await memberExists(companyId, memberId))) return { ok: false, message: "Team member not found." };
-  await sql.begin(async (tx) => {
-    await tx`
-      update time_entries set ended_at = public.clock_out_at(started_at, now()), updated_at = now()
-      where member_id = ${memberId} and ended_at is null
-    `;
-    // The rate is kept on the entry so a later raise does not change what was earned.
-    await tx`
-      insert into time_entries (company_id, member_id, job_id, visit_id, started_at, hourly_rate)
-      select ${companyId}, ${memberId}, ${jobId}, ${visitId}, now(), nullif(m.hourly_rate, 0)
-      from team_members m where m.id = ${memberId}
-    `;
-    // Working on a visit means being on it.
-    await tx`
-      insert into job_visit_members (visit_id, member_id) values (${visitId}, ${memberId})
-      on conflict do nothing
-    `;
-    await syncAssigneeText(tx, visitId);
-  });
+  await sql.begin((tx) => startClock(tx, { companyId, memberId, jobId, visitId }));
   refresh(jobId);
   return { ok: true };
 }
@@ -121,13 +98,9 @@ export async function clockInAction(memberId: string, visitId: string): Promise<
 export async function clockOutAction(memberId: string): Promise<TeamActionResult> {
   const companyId = await companyOrFail();
   if (!companyId) return { ok: false, message: "Company not found." };
-  const rows = await sql<{ job_id: string | null }[]>`
-    update time_entries set ended_at = public.clock_out_at(started_at, now()), updated_at = now()
-    where member_id = ${memberId} and company_id = ${companyId} and ended_at is null
-    returning job_id
-  `;
-  if (!rows[0]) return { ok: false, message: "No clock running." };
-  refresh(rows[0].job_id);
+  const stopped = await stopClock(sql, companyId, memberId);
+  if (!stopped) return { ok: false, message: "No clock running." };
+  refresh(stopped.jobId);
   return { ok: true };
 }
 
@@ -149,8 +122,7 @@ async function checkTarget(companyId: string, target: EntryTarget): Promise<Team
 export async function addTimeEntryAction(
   input: ManualEntryInput & { memberId: string; visitId: string | null; jobId: string | null; notes: string; category?: string },
 ): Promise<TeamActionResult> {
-  const companyId = await companyOrFail();
-  if (!companyId) return { ok: false, message: "Company not found." };
+  const { companyId, actor } = await managerOrFail();
   const parsed = parseManualEntry(input);
   if (!parsed.ok) return parsed;
   if (!(await memberExists(companyId, input.memberId))) return { ok: false, message: "Choose a team member." };
@@ -158,13 +130,16 @@ export async function addTimeEntryAction(
   const checked = await checkTarget(companyId, target);
   if (!checked.ok) return checked;
   if (input.notes.length > 2000) return { ok: false, message: "Notes are too long." };
-  await sql`
+  await sql.begin(async (tx) => {
+    await tx`select set_config('jobtogo.actor', ${actor}, true)`;
+    await tx`
     insert into time_entries (company_id, member_id, job_id, visit_id, category, started_at, ended_at, notes, hourly_rate)
     select ${companyId}, ${input.memberId}, ${target.jobId}, ${target.visitId}, ${target.category},
            s.at, s.at + make_interval(mins => ${parsed.minutes}::int), ${input.notes.trim()},
            (select nullif(m.hourly_rate, 0) from team_members m where m.id = ${input.memberId})
     from (select (${parsed.date}::date + ${parsed.start}::time) at time zone 'Europe/London' as at) s
   `;
+  });
   refresh(target.jobId);
   return { ok: true };
 }
@@ -180,17 +155,9 @@ export async function clockInOnAction(memberId: string, target: EntryTarget): Pr
   if (!(await memberExists(companyId, memberId))) return { ok: false, message: "Team member not found." };
   const checked = await checkTarget(companyId, target);
   if (!checked.ok) return checked;
-  await sql.begin(async (tx) => {
-    await tx`
-      update time_entries set ended_at = public.clock_out_at(started_at, now()), updated_at = now()
-      where member_id = ${memberId} and ended_at is null
-    `;
-    await tx`
-      insert into time_entries (company_id, member_id, job_id, category, started_at, hourly_rate)
-      select ${companyId}, ${memberId}, ${target.jobId}, ${target.category}, now(), nullif(m.hourly_rate, 0)
-      from team_members m where m.id = ${memberId}
-    `;
-  });
+  await sql.begin((tx) =>
+    startClock(tx, { companyId, memberId, jobId: target.jobId, visitId: null, category: target.category }),
+  );
   refresh(target.jobId);
   return { ok: true };
 }
@@ -210,8 +177,7 @@ export async function updateTimeEntryAction(
     notes?: string | null;
   },
 ): Promise<TeamActionResult> {
-  const companyId = await companyOrFail();
-  if (!companyId) return { ok: false, message: "Company not found." };
+  const { companyId, actor } = await managerOrFail();
   const timing = input.timing ? parseEntryTiming(input.timing) : null;
   if (timing && !timing.ok) return timing;
   const rate = input.hourlyRate === null ? null : parseHourlyRate(input.hourlyRate);
@@ -236,6 +202,7 @@ export async function updateTimeEntryAction(
   let jobs: (string | null)[] = [];
   try {
     const result = await sql.begin(async (tx): Promise<TeamActionResult> => {
+      await tx`select set_config('jobtogo.actor', ${actor}, true)`;
       const current = await tx<{ job_id: string | null; ended_at: string | null }[]>`
         select job_id, ended_at from time_entries
         where id = ${entryId} and company_id = ${companyId} for update
@@ -280,8 +247,7 @@ export async function updateTimeEntryAction(
 }
 
 export async function deleteTimeEntryAction(entryId: string): Promise<TeamActionResult> {
-  const companyId = await companyOrFail();
-  if (!companyId) return { ok: false, message: "Company not found." };
+  const { companyId } = await managerOrFail();
   const rows = await sql<{ job_id: string | null }[]>`
     delete from time_entries where id = ${entryId} and company_id = ${companyId}
     returning job_id

@@ -37,8 +37,17 @@ async function savePayment(input: PaymentInput): Promise<PaymentResult> {
   const companyId = await getCompanyId();
   if (!companyId) return { ok: false, message: "Company not found." };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const saved = await sql.begin((tx: any) => recordPayment(tx, companyId, input));
+  let saved: PaymentResult;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    saved = await sql.begin((tx: any) => recordPayment(tx, companyId, input));
+  } catch (error) {
+    // The method's check constraint, until migration 0038 runs.
+    if (input.method === "payment_link" && (error as { code?: string })?.code === "23514") {
+      return { ok: false, message: "Payment link needs the latest database update." };
+    }
+    throw error;
+  }
   if (saved.ok && saved.id) refresh(saved.id);
   return saved;
 }

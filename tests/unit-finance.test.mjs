@@ -55,10 +55,10 @@ describe("finance date ranges (Jobber Payouts presets)", () => {
 });
 
 describe("payment methods and accounts", () => {
-  it("six fixed methods, Stripe included and Other gone", () => {
+  it("seven fixed methods, Stripe and Payment link included and Other gone", () => {
     assert.deepEqual(
       PAYMENT_METHODS.map((m) => m.value),
-      ["bank_transfer", "card", "cash", "cheque", "paypal", "stripe"],
+      ["bank_transfer", "card", "cash", "cheque", "paypal", "stripe", "payment_link"],
     );
     assert.equal(paymentMethodLabel("other"), "Other");
   });
