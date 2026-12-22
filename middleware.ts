@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isAppPath, memberIdFromMetadata } from "@/lib/auth/access";
 import { isAllowedAdminEmail } from "@/lib/auth/allowlist";
 
 function isPublicPath(pathname: string) {
@@ -7,6 +8,7 @@ function isPublicPath(pathname: string) {
   // /api/cron/ is called by Vercel Cron and checks CRON_SECRET itself.
   return (
     pathname === "/login" ||
+    pathname === "/manifest.webmanifest" ||
     ["/r/", "/q/", "/j/", "/i/", "/api/cron/"].some((prefix) => pathname.startsWith(prefix))
   );
 }
@@ -54,13 +56,15 @@ export async function middleware(request: NextRequest) {
 
   const { data } = await supabase.auth.getUser();
   const user = data.user;
-  const allowed = isAllowedAdminEmail(user?.email);
+  const admin = isAllowedAdminEmail(user?.email);
+  // Team members use the mobile app only; every admin page, action and API stays closed to them.
+  const member = !admin && memberIdFromMetadata(user?.app_metadata) !== null;
 
-  if (user && !allowed) {
+  if (user && !admin && !member) {
     await supabase.auth.signOut();
   }
 
-  if (!user || !allowed) {
+  if (!user || (!admin && !member)) {
     if (isPublicPath(pathname)) return response;
     const login = request.nextUrl.clone();
     login.pathname = "/login";
@@ -71,7 +75,13 @@ export async function middleware(request: NextRequest) {
   }
 
   if (pathname === "/login") {
-    return withSessionCookies(response, NextResponse.redirect(new URL("/", request.url)));
+    // A member whose access was removed is sent here by requireMember: let them see why.
+    if (member && request.nextUrl.searchParams.get("error") === "access") return response;
+    return withSessionCookies(response, NextResponse.redirect(new URL(admin ? "/" : "/app", request.url)));
+  }
+
+  if (member && !isAppPath(pathname) && !isPublicPath(pathname)) {
+    return withSessionCookies(response, NextResponse.redirect(new URL("/app", request.url)));
   }
 
   return response;

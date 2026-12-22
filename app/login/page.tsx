@@ -21,8 +21,13 @@ export default async function LoginPage({
           Sign in
         </h1>
         <p className="mt-1 text-sm text-ink-soft">
-          Administrator access for Moving London Transport.
+          Job To Go — office and team app.
         </p>
+        {params.error === "access" ? (
+          <p className="mt-3 text-sm font-medium text-rose-700">
+            Your app access has been removed. Ask your manager.
+          </p>
+        ) : null}
         <LoginForm next={next} configError={params.error === "config"} />
       </div>
     </main>

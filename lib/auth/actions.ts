@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { memberIdFromMetadata, memberNextPath } from "@/lib/auth/access";
 import { isAllowedAdminEmail, safeNextPath } from "@/lib/auth/allowlist";
 import { sql } from "@/lib/db";
 import { getClientIp } from "@/lib/ratelimit";
@@ -43,13 +44,21 @@ export async function signIn(
   }
 
   const supabase = await createSupabaseServer();
-  const { data, error } = !isAllowedAdminEmail(email)
-    ? { data: { user: null }, error: true }
-    : await supabase.auth.signInWithPassword({ email, password });
-  if (error || !data.user) {
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  const admin = !error && isAllowedAdminEmail(data.user?.email);
+  const memberId = !error && !admin ? memberIdFromMetadata(data.user?.app_metadata) : null;
+  const active = memberId
+    ? (await sql`select 1 from team_members where id = ${memberId} and active`).length > 0
+    : false;
+
+  if (error || !data.user || (!admin && !active)) {
+    if (!error) await supabase.auth.signOut();
     await consumeRateLimit(bucket, LOGIN_FAIL_LIMIT, LOGIN_WINDOW_MS);
     return { ok: false, message: AUTH_FAIL };
   }
+
+  // Only the account owner gets a profiles row: it is what opens the database to them.
+  if (!admin) redirect(memberNextPath(next));
 
   await sql`
     insert into profiles (id, email, role)
