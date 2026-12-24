@@ -2,18 +2,15 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { isAllowedAdminEmail } from "@/lib/auth/allowlist";
-import { createSupabaseServer, supabasePublicKey } from "@/lib/supabase/server";
+import { getMember } from "@/lib/auth/member";
+import { getAuthUser } from "@/lib/supabase/server";
 
-/** Checked with Supabase Auth once per request, however many components ask. */
+/** Whoever may use the desktop: the main account, or an owner or admin of the team. */
 export const getAdminUser = cache(async () => {
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !supabasePublicKey()) return null;
   if (!process.env.ADMIN_EMAIL?.trim()) return null;
-
-  const supabase = await createSupabaseServer();
-  const { data } = await supabase.auth.getUser();
-  const user = data.user;
-  if (!user || !isAllowedAdminEmail(user.email)) return null;
-  return user;
+  const user = await getAuthUser();
+  if (!user) return null;
+  return isAllowedAdminEmail(user.email) || (await getMember())?.desktop ? user : null;
 });
 
 /** Sends unauthenticated callers to /login. Use before any owner-connection query. */

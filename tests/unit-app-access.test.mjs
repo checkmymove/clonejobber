@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { appRoleFor, isAppPath, memberIdFromMetadata, memberNextPath } from "../.testbuild/auth/access.js";
+import { appRoleFor, canManageAccess, desktopFromMetadata, isAppPath, memberIdFromMetadata, memberNextPath } from "../.testbuild/auth/access.js";
+import { checkInvite, inviteMember, makeInvite } from "../.testbuild/auth/invite-token.js";
 
 const id = "0b8f7a10-1111-4222-8333-944455556666";
 
@@ -28,5 +29,44 @@ describe("app access", () => {
     assert.equal(memberNextPath("/faturas"), "/app");
     assert.equal(memberNextPath("/app/../faturas"), "/app");
     assert.equal(memberNextPath("/"), "/app");
+  });
+});
+
+describe("who opens the desktop and manages access", () => {
+  it("opens the desktop only on an explicit flag", () => {
+    assert.equal(desktopFromMetadata({ desktop: true }), true);
+    for (const no of [undefined, null, {}, { desktop: "true" }, { desktop: false }]) assert.equal(desktopFromMetadata(no), false);
+  });
+
+  it("keeps the owner and admins out of an admin's reach", () => {
+    for (const target of ["owner", "admin", "user"]) assert.equal(canManageAccess("owner", target), true);
+    assert.deepEqual(["owner", "admin", "user"].map((t) => canManageAccess("admin", t)), [false, false, true]);
+    assert.equal(canManageAccess("user", "user"), false);
+  });
+});
+
+describe("invite links", () => {
+  const key = Buffer.alloc(32, 7);
+  const now = Date.UTC(2026, 11, 24);
+  const day = 24 * 3600 * 1000;
+  const token = makeInvite(key, id, "none", now);
+
+  it("opens for the person it was made for, during seven days", () => {
+    assert.equal(inviteMember(token), id);
+    assert.equal(checkInvite(key, token, "none", now + 6 * day), true);
+    assert.equal(checkInvite(key, token, "none", now + 8 * day), false);
+  });
+
+  it("stops working once the login changes", () => {
+    assert.equal(checkInvite(key, token, "user:hash", now), false);
+  });
+
+  it("refuses anything altered", () => {
+    const other = "1b8f7a10-1111-4222-8333-944455556666";
+    const [, expires, mac] = token.split(".");
+    assert.equal(checkInvite(key, `${other}.${expires}.${mac}`, "none", now), false);
+    assert.equal(checkInvite(key, `${id}.zzzzzz.${mac}`, "none", now), false);
+    assert.equal(checkInvite(Buffer.alloc(32, 8), token, "none", now), false);
+    for (const bad of ["", "a.b.c", `${id}.${expires}`, `${token}.x`]) assert.equal(checkInvite(key, bad, "none", now), false);
   });
 });

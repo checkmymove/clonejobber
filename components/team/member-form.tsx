@@ -28,7 +28,17 @@ function Label({ text, children }: { text: string; children: React.ReactNode }) 
 }
 
 /** Jobber Manage team › member: Personal info, Working hours and Permissions. */
-export function MemberForm({ member }: { member: TeamMemberDetail }) {
+export function MemberForm({
+  member,
+  canManage,
+  canMakeAdmin,
+}: {
+  member: TeamMemberDetail;
+  /** May deactivate them. */
+  canManage: boolean;
+  /** The owner only. */
+  canMakeAdmin: boolean;
+}) {
   const router = useRouter();
   const [draft, setDraft] = useState<MemberInput>({
     name: member.name,
@@ -176,7 +186,7 @@ export function MemberForm({ member }: { member: TeamMemberDetail }) {
           <input
             type="checkbox"
             checked={draft.admin}
-            disabled={owner}
+            disabled={owner || !canMakeAdmin}
             onChange={(e) => set({ admin: e.target.checked })}
             className="mt-0.5 size-4 accent-[#388623]"
           />
@@ -184,7 +194,7 @@ export function MemberForm({ member }: { member: TeamMemberDetail }) {
             <span className="block font-bold text-ink">Make administrator</span>
             <span className="block text-sm text-ink-soft">
               This allows them access to everything within the account — including billing, reports, client list,
-              editing all user permissions, etc.
+              etc., on the phone and on the computer. Only the owner can make or remove administrators.
             </span>
           </span>
         </label>
@@ -228,12 +238,12 @@ export function MemberForm({ member }: { member: TeamMemberDetail }) {
           ))}
         </div>
         <p className="mt-3 text-xs text-ink-mute">
-          Job To Go has one administrator login; the level records what this person may do in the field.
+          The level is a record for now: whoever is not an administrator sees only their own jobs in the phone app, without prices.
         </p>
       </Card>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {!owner ? (
+        {!owner && canManage ? (
           <button
             type="button"
             disabled={pending}

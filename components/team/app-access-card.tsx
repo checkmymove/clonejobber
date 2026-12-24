@@ -2,38 +2,40 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { InviteLink } from "@/components/team/invite-link";
 import { Card } from "@/components/ui";
-import { removeAppLoginAction, saveAppLoginAction, type AccessResult } from "@/lib/team/access-actions";
+import { removeAppLoginAction, type AccessResult } from "@/lib/team/access-actions";
 
-/** Lets the account owner give a team member a login for the mobile app. */
+/** The person's login: invite them, send a new password link or take the access away. */
 export function AppAccessCard({
   memberId,
-  memberEmail,
+  name,
+  phone,
   login,
   admin,
   active,
+  canManage,
 }: {
   memberId: string;
-  memberEmail: string;
+  name: string;
+  phone: string;
   login: string | null;
   admin: boolean;
   active: boolean;
+  /** An admin manages users; only the owner manages admins. */
+  canManage: boolean;
 }) {
   const router = useRouter();
-  const [password, setPassword] = useState("");
   const [result, setResult] = useState<AccessResult | null>(null);
   const [pending, setPending] = useState(false);
 
-  const run = async (action: () => Promise<AccessResult>) => {
+  const remove = async () => {
+    if (!window.confirm("Remove this person's access?")) return;
     setPending(true);
-    setResult(null);
     try {
-      const next = await action();
+      const next = await removeAppLoginAction(memberId);
       setResult(next);
-      if (next.ok) {
-        setPassword("");
-        router.refresh();
-      }
+      if (next.ok) router.refresh();
     } catch {
       setResult({ ok: false, message: "Could not save. Check your connection and try again." });
     }
@@ -44,57 +46,26 @@ export function AppAccessCard({
     <Card className="mt-4 p-5">
       <h2 className="text-[13px] font-extrabold uppercase tracking-wide text-ink-soft">App access</h2>
       <p className="mt-1 text-sm text-ink-soft">
-        {login ? (
-          <>
-            Signs in to the app with <strong className="text-ink">{login}</strong>.
-          </>
-        ) : (
-          <>No app login yet. They will sign in with {memberEmail || "the email in Personal info"}.</>
-        )}{" "}
+        {login ? <>Signs in with <strong className="text-ink">{login}</strong>. </> : "No login yet. "}
         {admin
-          ? "As an admin they see every job and its prices in the app."
-          : "They see only their own jobs, without prices."}
+          ? "As an administrator they open everything, on the phone and on the computer."
+          : "They see only their own jobs in the phone app, without prices."}
       </p>
-      <form
-        className="mt-3 flex flex-wrap items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void run(() => saveAppLoginAction(memberId, password));
-        }}
-      >
-        <label className="block text-xs font-semibold text-ink-mute">
-          {login ? "New password" : "Password"} (at least 10 characters)
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 block h-10 w-64 rounded-xl border border-line bg-white px-3 text-sm text-ink outline-none focus:border-accent"
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={pending || !active || password.length < 10}
-          className="h-10 rounded-xl bg-ink px-4 text-sm font-bold text-white disabled:opacity-50"
-        >
-          {login ? "Set new password" : "Create app login"}
-        </button>
-        {login ? (
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => {
-              if (window.confirm("Remove this person's app access?")) void run(() => removeAppLoginAction(memberId));
-            }}
-            className="h-10 rounded-xl border border-line bg-card px-4 text-sm font-bold text-rose-700 hover:bg-cream"
-          >
-            Remove access
-          </button>
-        ) : null}
-      </form>
-      {result ? (
-        <p className={`mt-2 text-sm font-medium ${result.ok ? "text-accent" : "text-rose-700"}`}>{result.message}</p>
-      ) : null}
+      {!canManage ? (
+        <p className="mt-3 text-sm font-semibold text-ink">Only the owner can change an administrator&apos;s access.</p>
+      ) : !active ? (
+        <p className="mt-3 text-sm font-semibold text-ink">Reactivate this person to invite them.</p>
+      ) : (
+        <div className="mt-3 flex flex-wrap items-start gap-2">
+          <InviteLink key={login ?? "none"} memberId={memberId} name={name} phone={phone} hasLogin={Boolean(login)} />
+          {login ? (
+            <button type="button" disabled={pending} onClick={remove} className="h-11 rounded-xl border border-line bg-card px-4 text-sm font-bold text-rose-700 hover:bg-cream">
+              Remove access
+            </button>
+          ) : null}
+        </div>
+      )}
+      {result ? <p className={`mt-2 text-sm font-medium ${result.ok ? "text-accent" : "text-rose-700"}`}>{result.message}</p> : null}
     </Card>
   );
 }

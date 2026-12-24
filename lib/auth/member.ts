@@ -2,10 +2,10 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { isAllowedAdminEmail } from "@/lib/auth/allowlist";
-import { appRoleFor, memberIdFromMetadata, type AppRole } from "@/lib/auth/access";
+import { appRoleFor, memberIdFromMetadata, type AppRole, type TeamRank } from "@/lib/auth/access";
 import { COMPANY_SLUG } from "@/lib/company";
 import { sql } from "@/lib/db";
-import { createSupabaseServer, supabasePublicKey } from "@/lib/supabase/server";
+import { getAuthUser } from "@/lib/supabase/server";
 
 export type Member = {
   userId: string;
@@ -17,8 +17,12 @@ export type Member = {
   memberId: string | null;
   name: string;
   role: AppRole;
-  /** The ADMIN_EMAIL account, the only one that also opens the desktop dashboard. */
+  /** Decides whose access they may change; the main account counts as the owner. */
+  rank: TeamRank;
+  /** Also opens the desktop dashboard: the main account, the owner and the admins. */
   desktop: boolean;
+  /** The ADMIN_EMAIL account, which belongs to the company and not to a person. */
+  main: boolean;
 };
 
 type Row = { id: string | null; name: string | null; role: string | null; company_id: string; slug: string; company: string };
@@ -28,10 +32,7 @@ type Row = { id: string | null; name: string | null; role: string | null; compan
  * deactivating a team member or removing their access takes effect at once.
  */
 export const getMember = cache(async (): Promise<Member | null> => {
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !supabasePublicKey()) return null;
-  const supabase = await createSupabaseServer();
-  const { data } = await supabase.auth.getUser();
-  const user = data.user;
+  const user = await getAuthUser();
   if (!user?.email) return null;
   const email = user.email.toLowerCase();
 
@@ -46,7 +47,7 @@ export const getMember = cache(async (): Promise<Member | null> => {
     if (!row) return null;
     return {
       userId: user.id, email, companyId: row.company_id, companySlug: row.slug, companyName: row.company,
-      memberId: row.id, name: row.name ?? "Administrator", role: "admin", desktop: true,
+      memberId: row.id, name: row.name ?? "Administrator", role: "admin", rank: "owner", desktop: true, main: true,
     };
   }
 
@@ -60,9 +61,11 @@ export const getMember = cache(async (): Promise<Member | null> => {
     limit 1
   `;
   if (!row?.id) return null;
+  const role = appRoleFor(row.role ?? "user");
+  const rank: TeamRank = row.role === "owner" || row.role === "admin" ? row.role : "user";
   return {
     userId: user.id, email, companyId: row.company_id, companySlug: row.slug, companyName: row.company,
-    memberId: row.id, name: row.name ?? email, role: appRoleFor(row.role ?? "user"), desktop: false,
+    memberId: row.id, name: row.name ?? email, role, rank, desktop: role === "admin", main: false,
   };
 });
 

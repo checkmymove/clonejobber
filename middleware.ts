@@ -1,15 +1,16 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isAppPath, memberIdFromMetadata } from "@/lib/auth/access";
+import { desktopFromMetadata, isAppPath, memberIdFromMetadata } from "@/lib/auth/access";
 import { isAllowedAdminEmail } from "@/lib/auth/allowlist";
 
 function isPublicPath(pathname: string) {
   // /q, /j and /i are the client views of a quote, job and invoice (Preview as Client).
+  // /invite is where a team member creates their login; the link itself is signed.
   // /api/cron/ is called by Vercel Cron and checks CRON_SECRET itself.
   return (
     pathname === "/login" ||
     pathname === "/manifest.webmanifest" ||
-    ["/r/", "/q/", "/j/", "/i/", "/api/cron/"].some((prefix) => pathname.startsWith(prefix))
+    ["/r/", "/q/", "/j/", "/i/", "/invite/", "/api/cron/"].some((prefix) => pathname.startsWith(prefix))
   );
 }
 
@@ -57,7 +58,8 @@ export async function middleware(request: NextRequest) {
   const { data } = await supabase.auth.getUser();
   const user = data.user;
   const admin = isAllowedAdminEmail(user?.email);
-  // Team members use the mobile app only; every admin page, action and API stays closed to them.
+  // The crew uses the mobile app only: every admin page, action and API stays closed to them.
+  // The owner and admins also open the desktop.
   const member = !admin && memberIdFromMetadata(user?.app_metadata) !== null;
 
   if (user && !admin && !member) {
@@ -80,7 +82,7 @@ export async function middleware(request: NextRequest) {
     return withSessionCookies(response, NextResponse.redirect(new URL(admin ? "/" : "/app", request.url)));
   }
 
-  if (member && !isAppPath(pathname) && !isPublicPath(pathname)) {
+  if (member && !desktopFromMetadata(user?.app_metadata) && !isAppPath(pathname) && !isPublicPath(pathname)) {
     return withSessionCookies(response, NextResponse.redirect(new URL("/app", request.url)));
   }
 

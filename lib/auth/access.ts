@@ -26,3 +26,19 @@ export function isAppPath(pathname: string): boolean {
 export function memberNextPath(next: string): string {
   return isAppPath(next) && !next.includes("..") ? next : "/app";
 }
+
+/** What a person is on the team. Owner and admins open everything, phone and computer; a user only their own jobs in the app. */
+export type TeamRank = "owner" | "admin" | "user";
+
+/**
+ * Whether the login may leave the app for the desktop. Kept in app_metadata by syncLogin for the
+ * middleware, which has no database; requireAdmin then checks the team record itself.
+ */
+export function desktopFromMetadata(metadata: unknown): boolean {
+  return (metadata as { desktop?: unknown } | null | undefined)?.desktop === true;
+}
+
+/** Who may invite, reset, remove or deactivate whom: the owner everyone, an admin only users. */
+export function canManageAccess(actor: TeamRank, target: string): boolean {
+  return actor === "owner" || (actor === "admin" && target === "user");
+}

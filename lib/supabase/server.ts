@@ -1,6 +1,7 @@
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { cache } from "react";
 
 export function supabasePublicKey(): string | undefined {
   return (
@@ -34,3 +35,11 @@ export async function createSupabaseServer() {
     },
   });
 }
+
+/** The signed-in user, checked with Supabase Auth once per request, however many components ask. */
+export const getAuthUser = cache(async () => {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !supabasePublicKey()) return null;
+  const supabase = await createSupabaseServer();
+  const { data } = await supabase.auth.getUser();
+  return data.user;
+});

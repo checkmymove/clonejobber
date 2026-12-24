@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { persistJob } from "../.testbuild/funnel/engine.js";
 import { completeVisit } from "../.testbuild/jobs/complete.js";
+import { createLogin, findLogin, setLoginPassword, syncLogin } from "../.testbuild/auth/logins.js";
 import { startClock, stopClock } from "../.testbuild/team/clock.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -100,6 +101,21 @@ try {
       where n.job_id = ${one.id} and n.visit_id is null and s.visit_id is null`).length === 1);
     await tx`insert into payments (company_id, client_id, kind, method, amount, paid_on) values (${company.id}, ${client.id}, 'payment', 'payment_link', 100, current_date)`;
     check("payment link is a payment method", true);
+
+    // Logins: the role decides the desktop, and a new password voids the old link's state.
+    const [person] = await tx`insert into team_members (company_id, name) values (${company.id}, 'Invite Test') returning id`;
+    const desktop = async () => (await tx`select raw_app_meta_data -> 'desktop' as d from auth.users where raw_app_meta_data ->> 'member_id' = ${person.id}`)[0].d;
+    await createLogin(tx, { id: person.id, companyId: company.id }, "invite.test@example.co.uk", "a long password");
+    const login = await findLogin(tx, person.id);
+    check("an invited user has a login that stays in the app", login.email === "invite.test@example.co.uk" && (await desktop()) === false);
+    await tx`update team_members set role = 'admin' where id = ${person.id}`;
+    await syncLogin(tx, person.id);
+    check("an administrator opens the desktop", (await desktop()) === true);
+    await tx`update team_members set active = false where id = ${person.id}`;
+    await syncLogin(tx, person.id);
+    check("a deactivated administrator does not", (await desktop()) === false);
+    await setLoginPassword(tx, login.id, "another password");
+    check("a new password changes what the link was signed with", (await findLogin(tx, person.id)).hash !== login.hash);
 
     throw new Error("__rollback__");
   });

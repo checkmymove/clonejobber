@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Banknote, Briefcase, Building2, CircleUserRound, FileText, Inbox, Receipt, ReceiptText, Users } from "lucide-react";
 import { signOut } from "@/lib/auth/actions";
 import { requireMember } from "@/lib/auth/member";
+import { ROLE_LABEL } from "@/lib/team/member";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export default async function AppMore() {
         <p className="text-[15px] font-extrabold text-ink">{member.name}</p>
         <p className="text-sm text-ink-soft">{member.email}</p>
         <p className="mt-1 text-sm text-ink-soft">
-          {member.role === "admin" ? "Admin" : "Team member"} · {member.companyName}
+          {ROLE_LABEL[member.rank]} · {member.companyName}
         </p>
       </div>
       {member.role === "admin" ? (

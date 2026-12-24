@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { requireManager } from "@/lib/auth/member";
+import { canManageAccess } from "@/lib/auth/access";
+import { syncLogin } from "@/lib/auth/logins";
 import { requireAdmin } from "@/lib/auth/session";
 import { getCompanyId } from "@/lib/company";
 import { sql } from "@/lib/db";
@@ -39,8 +41,19 @@ async function companyOrFail(): Promise<string | null> {
 /** For what the field app offers too: the owner, or a team admin signed in to the app. */
 async function managerOrFail(): Promise<{ companyId: string; actor: string }> {
   const member = await requireManager();
-  // Written to the entry's history. The owner's own edits keep the name it already used.
-  return { companyId: member.companyId, actor: member.desktop ? "" : member.name };
+  // Written to the entry's history. The main account's edits keep the name they already used.
+  return { companyId: member.companyId, actor: member.main ? "" : member.name };
+}
+
+const OWNER_ONLY: TeamActionResult = { ok: false, message: "Only the owner can change an administrator." };
+
+/** Whether whoever is asking may change this person's record. An admin changes users, and their own details. */
+async function mayChange(memberId: string): Promise<boolean> {
+  const actor = await requireManager();
+  const [target] = await sql<{ role: string }[]>`
+    select role from team_members where id = ${memberId} and company_id = ${actor.companyId}
+  `;
+  return Boolean(target) && (canManageAccess(actor.rank, target.role) || memberId === actor.memberId);
 }
 
 async function visitJob(companyId: string, visitId: string): Promise<string | null> {
@@ -280,6 +293,7 @@ export async function addTeamMemberAction(name: string, email = ""): Promise<Tea
 export async function renameTeamMemberAction(memberId: string, name: string): Promise<TeamActionResult> {
   const companyId = await companyOrFail();
   if (!companyId) return { ok: false, message: "Company not found." };
+  if (!(await mayChange(memberId))) return OWNER_ONLY;
   const clean = name.trim().replace(/\s+/g, " ");
   if (!clean) return { ok: false, message: "Enter a name." };
   try {
@@ -308,11 +322,18 @@ export async function renameTeamMemberAction(memberId: string, name: string): Pr
 export async function setTeamMemberActiveAction(memberId: string, active: boolean): Promise<TeamActionResult> {
   const companyId = await companyOrFail();
   if (!companyId) return { ok: false, message: "Company not found." };
+  const [target] = await sql<{ role: string }[]>`
+    select role from team_members where id = ${memberId} and company_id = ${companyId}
+  `;
+  if (!target) return { ok: false, message: "Team member not found." };
+  if (target.role === "owner") return { ok: false, message: "The owner stays active." };
+  if (!canManageAccess((await requireManager()).rank, target.role)) return OWNER_ONLY;
   await sql.begin(async (tx) => {
     await tx`
       update team_members set active = ${active}, updated_at = now()
       where id = ${memberId} and company_id = ${companyId}
     `;
+    await syncLogin(tx, memberId);
     if (!active) {
       await tx`
         update time_entries set ended_at = public.clock_out_at(started_at, now()), updated_at = now()
@@ -339,6 +360,10 @@ export async function saveTeamMemberAction(
   if (!current[0]) return { ok: false, message: "Team member not found." };
   // The owner stays the owner; others switch between Admin and User with "Make administrator".
   const role = current[0].role === "owner" ? "owner" : input.admin ? "admin" : "user";
+  if (!(await mayChange(memberId))) return OWNER_ONLY;
+  if (role !== current[0].role && (await requireManager()).rank !== "owner") {
+    return { ok: false, message: "Only the owner can make or remove administrators." };
+  }
   const name = input.name.trim().replace(/\s+/g, " ");
   const rate = parseHourlyRate(input.hourlyRate);
   const hourlyRate = rate.ok ? rate.rate : 0;
@@ -361,6 +386,7 @@ export async function saveTeamMemberAction(
           updated_at = now()
         where id = ${memberId} and company_id = ${companyId}
       `;
+      await syncLogin(tx, memberId);
       const vs = await tx<{ visit_id: string }[]>`select visit_id from job_visit_members where member_id = ${memberId}`;
       for (const v of vs) await syncAssigneeText(tx, v.visit_id);
     });

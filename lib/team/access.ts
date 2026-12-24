@@ -1,10 +1,11 @@
 import "server-only";
 import { sql } from "@/lib/db";
 
-/** The email a team member signs in to the app with, or null when they have no login. */
-export async function getAppLogin(memberId: string): Promise<string | null> {
-  const [row] = await sql<{ email: string }[]>`
-    select email from auth.users where raw_app_meta_data ->> 'member_id' = ${memberId} limit 1
+/** The email each team member signs in with, by member id. Whoever has no login is left out. */
+export async function getAppLogins(memberIds: string[]): Promise<Map<string, string>> {
+  const rows = await sql<{ id: string; email: string }[]>`
+    select raw_app_meta_data ->> 'member_id' as id, email
+    from auth.users where raw_app_meta_data ->> 'member_id' = any(${memberIds}::text[])
   `;
-  return row?.email ?? null;
+  return new Map(rows.map((r) => [r.id, r.email]));
 }

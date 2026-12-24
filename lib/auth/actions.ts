@@ -2,8 +2,9 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { memberIdFromMetadata, memberNextPath } from "@/lib/auth/access";
+import { appRoleFor, memberIdFromMetadata, memberNextPath } from "@/lib/auth/access";
 import { isAllowedAdminEmail, safeNextPath } from "@/lib/auth/allowlist";
+import { syncLogin } from "@/lib/auth/logins";
 import { sql } from "@/lib/db";
 import { getClientIp } from "@/lib/ratelimit";
 import { consumeRateLimit, rateLimitOpen } from "@/lib/requests/submit-limit";
@@ -47,9 +48,9 @@ export async function signIn(
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   const admin = !error && isAllowedAdminEmail(data.user?.email);
   const memberId = !error && !admin ? memberIdFromMetadata(data.user?.app_metadata) : null;
-  const active = memberId
-    ? (await sql`select 1 from team_members where id = ${memberId} and active`).length > 0
-    : false;
+  const [active] = memberId
+    ? await sql<{ role: string }[]>`select role from team_members where id = ${memberId} and active`
+    : [];
 
   if (error || !data.user || (!admin && !active)) {
     if (!error) await supabase.auth.signOut();
@@ -57,8 +58,11 @@ export async function signIn(
     return { ok: false, message: AUTH_FAIL };
   }
 
-  // Only the account owner gets a profiles row: it is what opens the database to them.
-  if (!admin) redirect(memberNextPath(next));
+  // Only the main account gets a profiles row: it is what opens the database API to it.
+  if (memberId && active) {
+    await syncLogin(sql, memberId);
+    redirect(appRoleFor(active.role) === "admin" ? next : memberNextPath(next));
+  }
 
   await sql`
     insert into profiles (id, email, role)
