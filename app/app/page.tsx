@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { ChevronRight, Plus } from "lucide-react";
+import { ShareButton } from "@/components/app/location-share";
 import { DayCarousel } from "@/components/app/day-carousel";
 import { Box } from "@/components/app/ui";
 import { VisitCard } from "@/components/app/visit-card";
 import { getOfficeSummary } from "@/lib/app/office";
 import { getAppDay, getWeekTime } from "@/lib/app/queries";
 import { requireMember } from "@/lib/auth/member";
+import { sql } from "@/lib/db";
+import { locationReady } from "@/lib/location/ready";
+import { getShare } from "@/lib/location/share";
 import { formatGBP } from "@/lib/format";
 import { prettyDay, weekDays } from "@/lib/schedule/dates";
 import { formatHoursMinutes } from "@/lib/team/time";
@@ -26,6 +30,9 @@ export default async function AppHome() {
     getWeekTime(member, weekDays(data.today)),
     member.role === "admin" ? getOfficeSummary(member) : null,
   ]);
+  // The crew turn it on when they set off; once on, the bar at the top takes over.
+  const offerShare = member.role !== "admin" && member.memberId !== null && (await locationReady());
+  const share = offerShare ? await getShare(sql, member.memberId!) : null;
   const count = data.visits.length;
   const next = data.visits.find((v) => v.status !== "completed") ?? data.visits[0];
   return (
@@ -35,6 +42,11 @@ export default async function AppHome() {
         {greeting(new Date(data.now))}
         {member.memberId ? `, ${member.name.split(" ")[0]}` : ""}
       </h1>
+      {offerShare && !share?.until ? (
+        <div className="mt-4">
+          <ShareButton on={false} tracker={Boolean(share?.trackerSeenAt)} />
+        </div>
+      ) : null}
       <div className="mt-4 flex items-end justify-between gap-3">
         <p className="text-sm font-bold text-ink-soft">
           {count} {count === 1 ? "visit" : "visits"}

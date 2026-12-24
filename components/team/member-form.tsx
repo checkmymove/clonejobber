@@ -30,10 +30,12 @@ function Label({ text, children }: { text: string; children: React.ReactNode }) 
 /** Jobber Manage team › member: Personal info, Working hours and Permissions. */
 export function MemberForm({
   member,
+  photo,
   canManage,
   canMakeAdmin,
 }: {
   member: TeamMemberDetail;
+  photo?: string;
   /** May deactivate them. */
   canManage: boolean;
   /** The owner only. */
@@ -74,7 +76,7 @@ export function MemberForm({
     <div className="space-y-4">
       <Card className="p-5">
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <Avatar id={member.id} name={member.name} size={44} />
+          <Avatar id={member.id} name={member.name} photo={photo} size={44} />
           <div className="min-w-0 flex-1">
             <p className="truncate text-lg font-extrabold text-ink">{member.name}</p>
             <p className="text-sm text-ink-soft">

@@ -3,16 +3,17 @@ import { isPerformancePeriod } from "@/lib/funnel/periods";
 import { requireAdmin } from "@/lib/auth/session";
 import { COMPANY_SLUG, getCompanyId } from "@/lib/company";
 import { formatGBPShort, greetingLondon, todayLondonInput } from "@/lib/format";
-import { formatClock12, isIsoDate } from "@/lib/schedule/dates";
+import { isIsoDate } from "@/lib/schedule/dates";
 import { getShellProfile } from "@/lib/shell";
 import { getAccountTotals, rangeBounds, type AccountTotal } from "@/lib/payments/queries";
 import { previousBounds } from "@/lib/finance/ranges";
 import { accountLabel } from "@/lib/payments/constants";
+import { appointmentPoints } from "@/lib/location/points";
 import { getTodaysAppointments, getWeeklyTimesheets } from "@/lib/team/queries";
 import { TodaysAppointments } from "@/components/dashboard/todays-appointments";
 import { BusinessPerformance } from "@/components/dashboard/business-performance";
 import { WeeklyTimesheets } from "@/components/dashboard/weekly-timesheets";
-import { LiveMap, type MapPoint } from "@/components/dashboard/live-map";
+import { LiveMap } from "@/components/dashboard/live-map";
 import { DateNav } from "@/components/dashboard/date-nav";
 import { Workflow, type WorkflowStage } from "@/components/dashboard/workflow";
 
@@ -136,20 +137,7 @@ export default async function DashboardPage({
     },
   ];
 
-  const points: MapPoint[] = ops.appointments
-    .filter((a) => a.location)
-    .map((a) => ({
-      id: a.id,
-      lat: a.location!.lat,
-      lng: a.location!.lng,
-      time: a.window.anytime ? "Anytime" : formatClock12(a.window.start),
-      title: a.clientName || a.title,
-      address: a.address,
-      href: a.href,
-      done: a.status === "completed",
-      people: a.people.map((p) => ({ id: p.id, name: p.name, running: Boolean(p.runningSince) })),
-    }));
-  const live = new Set(ops.appointments.flatMap((a) => a.people.filter((p) => p.runningSince).map((p) => p.id))).size;
+  const { points, onSite } = appointmentPoints(ops.appointments);
 
   return (
     <div className="min-w-0 space-y-5 pt-1">
@@ -186,7 +174,7 @@ export default async function DashboardPage({
         </div>
       </div>
 
-      <LiveMap points={points} live={live} />
+      <LiveMap points={points} onSite={onSite} live={day === today} />
     </div>
   );
 }

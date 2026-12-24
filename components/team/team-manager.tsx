@@ -14,7 +14,7 @@ const field =
   "h-10 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink outline-none focus:border-accent focus:ring-2 focus:ring-emerald-100";
 
 /** Jobber Settings › Manage team: the list, search and "Invite New Member". */
-export function TeamManager({ team }: { team: TeamMember[] }) {
+export function TeamManager({ team, photos }: { team: TeamMember[]; photos: Record<string, string> }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -75,13 +75,13 @@ export function TeamManager({ team }: { team: TeamMember[] }) {
         className={field}
       />
 
-      <MemberTable title={`Active (${active.length})`} members={active} />
-      {inactive.length > 0 ? <MemberTable title={`Deactivated (${inactive.length})`} members={inactive} /> : null}
+      <MemberTable photos={photos} title={`Active (${active.length})`} members={active} />
+      {inactive.length > 0 ? <MemberTable photos={photos} title={`Deactivated (${inactive.length})`} members={inactive} /> : null}
     </div>
   );
 }
 
-function MemberTable({ title, members }: { title: string; members: TeamMember[] }) {
+function MemberTable({ title, members, photos }: { title: string; members: TeamMember[]; photos: Record<string, string> }) {
   return (
     <Card className="p-5">
       <h2 className="mb-2 font-extrabold text-ink">{title}</h2>
@@ -103,7 +103,7 @@ function MemberTable({ title, members }: { title: string; members: TeamMember[] 
                 <ClickableRow key={m.id} href={`/equipa/${m.id}`}>
                   <td className="py-3 pr-4">
                     <Link href={`/equipa/${m.id}`} className="flex items-center gap-2.5 font-bold text-accent hover:underline">
-                      <Avatar id={m.id} name={m.name} size={30} />
+                      <Avatar id={m.id} name={m.name} photo={photos[m.id]} size={30} />
                       {m.name}
                     </Link>
                   </td>

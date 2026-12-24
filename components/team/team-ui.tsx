@@ -18,7 +18,14 @@ export function colorFor(id: string): string {
   return AVATAR_COLORS[h % AVATAR_COLORS.length];
 }
 
-export function Avatar({ id, name, size = 28 }: { id: string; name: string; size?: number }) {
+/** The person's photo, or their initials when there is none to hand. */
+export function Avatar({ id, name, photo, size = 28 }: { id: string; name: string; photo?: string | null; size?: number }) {
+  if (photo) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={photo} alt="" width={size} height={size} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />
+    );
+  }
   return (
     <span
       aria-hidden

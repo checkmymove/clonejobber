@@ -3,6 +3,7 @@ import { loadPhoto } from "@/lib/app/photos";
 import { getMember } from "@/lib/auth/member";
 import { sql } from "@/lib/db";
 import { isUuid } from "@/lib/funnel/validation";
+import { locationReady } from "@/lib/location/ready";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ kind: s
     rows = await sql<FileRow[]>`
       select job_id as "jobId", 'signature.png' as name, 'image/png' as mime, image as data, null as path
       from visit_signatures where id = ${id} and image is not null and company_id = ${member.companyId}
+    `;
+  } else if (kind === "member" && (await locationReady())) {
+    // Profile photos: the whole team sees each other's.
+    rows = await sql<FileRow[]>`
+      select null as "jobId", 'photo' as name, p.mime_type as mime, p.data, null as path
+      from member_photos p join team_members m on m.id = p.member_id
+      where p.member_id = ${id} and m.company_id = ${member.companyId}
     `;
   }
 

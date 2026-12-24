@@ -7,9 +7,11 @@ function isPublicPath(pathname: string) {
   // /q, /j and /i are the client views of a quote, job and invoice (Preview as Client).
   // /invite is where a team member creates their login; the link itself is signed.
   // /api/cron/ is called by Vercel Cron and checks CRON_SECRET itself.
+  // /api/track receives positions from the crew's tracking app, which has a token and no login.
   return (
     pathname === "/login" ||
     pathname === "/manifest.webmanifest" ||
+    pathname === "/api/track" ||
     ["/r/", "/q/", "/j/", "/i/", "/invite/", "/api/cron/"].some((prefix) => pathname.startsWith(prefix))
   );
 }

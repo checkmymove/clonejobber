@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { Map as LeafletMap, Marker } from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { addBaseMap } from "@/lib/geo/base-map";
 
 export type DayPin = { id: string; lat: number; lng: number; label: string; title: string; done: boolean };
 
@@ -48,10 +49,7 @@ export function DayMap({
       const L = (await import("leaflet")).default;
       if (cancelled || !box.current) return;
       const m = L.map(box.current, { zoomControl: false, attributionControl: true }).setView(LONDON, 10);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      }).addTo(m);
+      addBaseMap(L, m);
       const markers = new Map<string, Marker>();
       for (const pin of list) {
         const marker = L.marker([pin.lat, pin.lng], { title: pin.title }).addTo(m);
