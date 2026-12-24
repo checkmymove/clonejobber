@@ -57,6 +57,12 @@ describe("invite links", () => {
     assert.equal(checkInvite(key, token, "none", now + 8 * day), false);
   });
 
+  it("ends in letters and digits, and still takes the first links sent", () => {
+    assert.match(token, /^[0-9a-f-]{36}\.[0-9a-z]+\.[0-9a-f]{64}$/);
+    const [who, expires, mac] = token.split(".");
+    assert.equal(checkInvite(key, `${who}.${expires}.${Buffer.from(mac, "hex").toString("base64url")}`, "none", now), true);
+  });
+
   it("stops working once the login changes", () => {
     assert.equal(checkInvite(key, token, "user:hash", now), false);
   });

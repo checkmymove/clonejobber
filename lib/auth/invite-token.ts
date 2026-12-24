@@ -13,7 +13,7 @@ function signature(key: Buffer, memberId: string, expires: string, state: string
 
 export function makeInvite(key: Buffer, memberId: string, state: string, now = Date.now()): string {
   const expires = Math.floor(now / 1000 + INVITE_DAYS * 24 * 3600).toString(36);
-  return `${memberId}.${expires}.${signature(key, memberId, expires, state).toString("base64url")}`;
+  return `${memberId}.${expires}.${signature(key, memberId, expires, state).toString("hex")}`;
 }
 
 /** Whose invite it claims to be; worth nothing until checkInvite. */
@@ -25,7 +25,8 @@ export function inviteMember(token: string): string | null {
 export function checkInvite(key: Buffer, token: string, state: string, now = Date.now()): boolean {
   const [memberId, expires, given, extra] = token.split(".");
   if (!UUID.test(memberId ?? "") || !/^[0-9a-z]{1,10}$/.test(expires ?? "") || !given || extra !== undefined) return false;
-  const mac = Buffer.from(given, "base64url");
+  // Letters and digits only, so no app cuts the link short. Links made before that were base64url.
+  const mac = Buffer.from(given, given.length === 64 ? "hex" : "base64url");
   const good = signature(key, memberId, expires, state);
   return mac.length === good.length && timingSafeEqual(mac, good) && parseInt(expires, 36) * 1000 > now;
 }

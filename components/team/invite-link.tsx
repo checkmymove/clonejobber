@@ -36,7 +36,8 @@ export function InviteLink({ memberId, name, phone, hasLogin }: { memberId: stri
       </div>
     );
   }
-  const text = `Hi ${name.split(" ")[0]}, ${hasLogin ? "choose a new password for Job To Go" : "create your Job To Go login"} here: ${link}\nThe link works once, for 7 days.`;
+  // The link comes last, alone on its line: anything after it can end up as part of the address.
+  const text = `Hi ${name.split(" ")[0]}, ${hasLogin ? "choose a new password for Job To Go" : "create your Job To Go login"} with the link below. It works once, for 7 days.\n\n${link}`;
   // WhatsApp only takes international numbers; without one, it asks who to send to.
   const digits = phone.replace(/[^+\d]/g, "").replace(/^0(?=7\d{9}$)/, "+44");
   return (
@@ -55,7 +56,7 @@ export function InviteLink({ memberId, name, phone, hasLogin }: { memberId: stri
           type="button"
           onClick={async () => {
             try {
-              await navigator.clipboard.writeText(text);
+              await navigator.clipboard.writeText(link);
               setCopied(true);
             } catch {
               setMessage("Could not copy. Press and hold the link above to copy it.");
@@ -63,7 +64,7 @@ export function InviteLink({ memberId, name, phone, hasLogin }: { memberId: stri
           }}
           className={`${button} border border-line bg-card text-ink`}
         >
-          {copied ? <><Check size={16} aria-hidden /> Copied</> : <><Copy size={16} aria-hidden /> Copy</>}
+          {copied ? <><Check size={16} aria-hidden /> Copied</> : <><Copy size={16} aria-hidden /> Copy link</>}
         </button>
       </div>
       <p className="text-xs text-ink-soft">Works once, for 7 days. Send it only to {name.split(" ")[0]}.</p>
