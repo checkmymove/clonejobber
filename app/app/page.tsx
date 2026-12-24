@@ -4,7 +4,6 @@ import { DayCarousel } from "@/components/app/day-carousel";
 import { Box } from "@/components/app/ui";
 import { VisitCard } from "@/components/app/visit-card";
 import { getOfficeSummary } from "@/lib/app/office";
-import { visitPins } from "@/lib/app/pins";
 import { getAppDay, getWeekTime } from "@/lib/app/queries";
 import { requireMember } from "@/lib/auth/member";
 import { formatGBP } from "@/lib/format";
@@ -48,7 +47,7 @@ export default async function AppHome() {
       {count === 0 ? (
         <p className="mt-3 rounded-2xl border border-line bg-card p-4 text-sm text-ink-soft">Nothing scheduled for today.</p>
       ) : (
-        <DayCarousel pins={visitPins(data.visits)} first={next?.id ?? null} ids={data.visits.map((v) => v.id)}>
+        <DayCarousel first={Math.max(0, data.visits.findIndex((v) => v.id === next?.id))}>
           {[
             ...data.visits.map((v) => <VisitCard key={v.id} visit={v} now={data.now} fill />),
             ...(office ? [<NewJobCard key="new" />] : []),

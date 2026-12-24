@@ -69,6 +69,47 @@ export async function stopTimer(): Promise<AppResult> {
   return { ok: true };
 }
 
+/** A manager starts the clock of the people working on the visit. One already running on it goes on. */
+export async function startCrewTimer(visitId: string, memberIds: string[]): Promise<AppResult> {
+  const member = await requireMember();
+  if (member.role !== "admin") return NOT_FOUND;
+  const visit = await findVisit(member, visitId);
+  if (!visit) return NOT_FOUND;
+  if (visit.done) return { ok: false, message: "This visit is already complete." };
+  const ids = Array.isArray(memberIds) ? [...new Set(memberIds.filter(isUuid))] : [];
+  if (!ids.length) return { ok: false, message: "Choose who is starting." };
+  await sql.begin(async (tx) => {
+    const people = await tx<{ id: string }[]>`
+      select m.id from team_members m
+      where m.id = any(${ids}::uuid[]) and m.company_id = ${member.companyId} and m.active
+        and not exists (select 1 from time_entries t where t.member_id = m.id and t.visit_id = ${visitId} and t.ended_at is null)
+      order by m.id
+    `;
+    for (const p of people) {
+      await startClock(tx, { companyId: member.companyId, memberId: p.id, jobId: visit.jobId, visitId });
+    }
+  });
+  refresh(visit.jobId);
+  return { ok: true };
+}
+
+/** A manager stops the clocks these people have running on the visit. */
+export async function stopCrewTimer(visitId: string, memberIds: string[]): Promise<AppResult> {
+  const member = await requireMember();
+  if (member.role !== "admin") return NOT_FOUND;
+  const visit = await findVisit(member, visitId);
+  if (!visit) return NOT_FOUND;
+  const ids = Array.isArray(memberIds) ? memberIds.filter(isUuid) : [];
+  await sql.begin(async (tx) => {
+    const running = await tx<{ member_id: string }[]>`
+      select member_id from time_entries where visit_id = ${visitId} and member_id = any(${ids}::uuid[]) and ended_at is null
+    `;
+    for (const r of running) await stopClock(tx, member.companyId, r.member_id);
+  });
+  refresh(visit.jobId);
+  return { ok: true };
+}
+
 // ------------------------------------------------- checklist and completion
 
 /** The customer's signature, as a PNG data URL drawn on the phone. */

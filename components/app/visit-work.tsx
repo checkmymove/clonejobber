@@ -8,15 +8,15 @@ import { Box, ErrorText, Field, Sheet, areaClass, attempt, inputClass, outlineBu
 import { LiveClock } from "@/components/team/team-ui";
 import { TimeField } from "@/components/time-field";
 import { openPicker } from "@/components/date-field";
-import { completeVisitFromApp, saveSignature, startVisitTimer, stopTimer, type CompleteInput } from "@/lib/app/actions";
+import { completeVisitFromApp, saveSignature, startCrewTimer, startVisitTimer, stopCrewTimer, stopTimer, type CompleteInput } from "@/lib/app/actions";
 import { CHECKLIST_STATEMENT } from "@/lib/app/checklist";
-import type { AppChecklist } from "@/lib/app/queries";
+import type { AppChecklist, CrewClock } from "@/lib/app/queries";
 import { formatDateTimeLondon } from "@/lib/format";
 
 type Timer = { seconds: number; running: boolean; elsewhere: string | null; now: string } | null;
 // Two labels side by side on one line, on the narrowest phones too.
 const tight = "px-1! text-sm!";
-type Step = "missing" | "sign" | "signed" | "skip" | "confirm" | "options" | "visit";
+type Step = "missing" | "sign" | "signed" | "skip" | "confirm" | "options" | "visit" | "start" | "stop";
 
 const OpenChecklist = createContext<() => void>(() => {});
 
@@ -57,6 +57,8 @@ export function VisitWork({
   done,
   last,
   timer,
+  crew,
+  me,
   ready,
   checklist,
   manager,
@@ -67,7 +69,11 @@ export function VisitWork({
   visitId: string;
   done: boolean;
   last: boolean;
+  /** A collaborator's own clock. */
   timer: Timer;
+  /** Managers: the clocks of everyone on the visit. */
+  crew: { people: CrewClock[]; now: string } | null;
+  me: string | null;
   /** False until the database has the checklist tables: completing then asks for nothing. */
   ready: boolean;
   checklist: AppChecklist | null;
@@ -87,6 +93,13 @@ export function VisitWork({
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const signed = Boolean(checklist?.signed);
+  const running = crew ? crew.people.some((p) => p.running) : Boolean(timer?.running);
+  const onClock = crew?.people.filter((p) => p.running) ?? [];
+  const offClock = crew?.people.filter((p) => !p.running) ?? [];
+  // Who a manager may start: the visit's crew and themselves, or the whole team when nobody is on it yet.
+  const starters = crew?.people.length ? [...offClock, ...team.filter((m) => m.id === me && !crew.people.some((p) => p.id === me))] : team;
+  const choices = step === "stop" ? onClock : starters;
+  const [picked, setPicked] = useState<string[]>([]);
 
   const close = useCallback(() => {
     setStep(null);
@@ -104,8 +117,26 @@ export function VisitWork({
     startTransition(async () => {
       const result = await attempt(run);
       setMessage(result.ok ? null : result.message ?? "Could not change the timer.");
-      if (result.ok) router.refresh();
+      if (!result.ok) return;
+      setStep(null);
+      router.refresh();
     });
+
+  const start = () => {
+    if (!crew) return clock(() => startVisitTimer(visitId));
+    setMessage(null);
+    setPicked(offClock.map((p) => p.id));
+    setStep("start");
+  };
+
+  const stop = () => {
+    if (!crew) return clock(stopTimer);
+    const ids = onClock.map((p) => p.id);
+    if (ids.length === 1) return clock(() => stopCrewTimer(visitId, ids));
+    setMessage(null);
+    setPicked(ids);
+    setStep("stop");
+  };
 
   const complete = (input: CompleteInput) =>
     startTransition(async () => {
@@ -155,22 +186,38 @@ export function VisitWork({
           <LiveClock seconds={timer.seconds} runningSince={timer.running ? timer.now : null} serverNow={timer.now} className="text-lg" />
         </p>
       ) : null}
+      {crew?.people.some((p) => p.running || p.seconds > 0) ? (
+        <div className="rounded-2xl border border-line bg-card px-4 py-3 text-sm text-ink">
+          <p className="font-bold">Time on visit</p>
+          <ul>
+            {crew.people.filter((p) => p.running || p.seconds > 0).map((p) => (
+              <li key={p.id} className="mt-1 flex items-center justify-between gap-3">
+                {p.name}
+                <LiveClock seconds={p.seconds} runningSince={p.running ? crew.now : null} serverNow={crew.now} className="text-lg font-bold" />
+              </li>
+            ))}
+          </ul>
+          {!done && running && starters.length ? (
+            <button type="button" disabled={pending} onClick={start} className="mt-1 min-h-11 text-sm font-bold text-accent">Start someone else</button>
+          ) : null}
+        </div>
+      ) : null}
       {done ? (
         <p className="flex items-center gap-2 rounded-2xl bg-accent-soft p-4 text-sm font-extrabold text-accent">
           <CircleCheck size={18} aria-hidden /> Visit complete
         </p>
       ) : (
         <div className="grid grid-cols-2 gap-2">
-          {timer?.running ? (
-            <button type="button" disabled={pending} onClick={() => clock(stopTimer)} className={`${outlineButton} ${tight}`}>
+          {running ? (
+            <button type="button" disabled={pending} onClick={stop} className={`${outlineButton} ${tight}`}>
               <Square size={16} aria-hidden /> Stop Timer
             </button>
           ) : (
-            <button type="button" disabled={pending || !timer} onClick={() => clock(() => startVisitTimer(visitId))} className={`${primaryButton} ${tight}`}>
-              <Play size={16} aria-hidden /> {timer?.seconds ? "Start Time" : "Start Service"}
+            <button type="button" disabled={pending || (!timer && !crew)} onClick={start} className={`${primaryButton} ${tight}`}>
+              <Play size={16} aria-hidden /> Start Time
             </button>
           )}
-          <button type="button" disabled={pending} onClick={onComplete} className={`${timer?.running ? primaryButton : outlineButton} ${tight}`}>
+          <button type="button" disabled={pending} onClick={onComplete} className={`${running ? primaryButton : outlineButton} ${tight}`}>
             <CircleCheck size={16} aria-hidden /> Complete Service
           </button>
         </div>
@@ -180,12 +227,36 @@ export function VisitWork({
           Your timer is running on {timer.elsewhere}. Starting here stops it there.
         </p>
       ) : null}
-      {!done && !timer ? (
+      {!done && !timer && !crew ? (
         <p className="text-sm text-ink-soft">To use the timer, add your login email to your own record in Team.</p>
       ) : null}
       {step === null ? <ErrorText>{message}</ErrorText> : null}
 
       <OpenChecklist.Provider value={openChecklist}>{children}</OpenChecklist.Provider>
+
+      {step === "start" || step === "stop" ? (
+        <Sheet title={step === "start" ? "Who is starting?" : "Who is stopping?"} onClose={close}>
+          {step === "start" ? <p className="text-sm text-ink-soft">A timer running on another job stops there.</p> : null}
+          <fieldset>
+            <legend className="sr-only">Team</legend>
+            {choices.map((m) => (
+              <label key={m.id} className="flex min-h-11 items-center gap-3 text-[15px] text-ink">
+                <input
+                  type="checkbox"
+                  checked={picked.includes(m.id)}
+                  onChange={(e) => setPicked((now) => (e.target.checked ? [...now, m.id] : now.filter((id) => id !== m.id)))}
+                  className="h-5 w-5 accent-[#2f7d3b]"
+                />
+                {m.name}
+              </label>
+            ))}
+          </fieldset>
+          <ErrorText>{message}</ErrorText>
+          <button type="button" disabled={pending || !picked.length} onClick={() => clock(() => (step === "start" ? startCrewTimer : stopCrewTimer)(visitId, picked))} className={primaryButton}>
+            {step === "start" ? <><Play size={16} aria-hidden /> Start Time</> : <><Square size={16} aria-hidden /> Stop Timer</>}
+          </button>
+        </Sheet>
+      ) : null}
 
       {step === "missing" ? (
         <Sheet title="A checklist isn't filled out" onClose={close}>

@@ -9,6 +9,11 @@ export function isPackingVisit(title: string | null | undefined): boolean {
   return (title ?? "").trim().toLowerCase() === PACKING_VISIT_TITLE.toLowerCase();
 }
 
+/** What the visit is for, as the field app names it. A visit without a title of its own is the removal. */
+export function visitService(title: string | null | undefined): string {
+  return isPackingVisit(title) ? PACKING_VISIT_TITLE : REMOVAL_VISIT_TITLE;
+}
+
 type DatedVisit = { title: string | null; status: string; later: boolean; date: string | null; start: string };
 
 const byDate = <T extends DatedVisit>(a: T, b: T) =>

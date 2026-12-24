@@ -124,13 +124,6 @@ export interface Appointment {
   request_number: string | null;
 }
 
-export function mapLink(a: { address_line: string; city: string; postcode: string }): string {
-  const q = encodeURIComponent(
-    [a.address_line, a.city, a.postcode].filter(Boolean).join(", "),
-  );
-  return `https://www.google.com/maps/search/?api=1&query=${q}`;
-}
-
 export async function getCrmClient(id: string): Promise<CrmClient | null> {
   const rows = await sql<CrmClient[]>`
     select c.id, c.title, c.first_name, c.last_name, c.company_name,

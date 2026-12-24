@@ -3,12 +3,24 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { DirectionsLink } from "@/components/app/directions-link";
+import { OnMyWay, type OnMyWayContact } from "@/components/app/on-my-way";
 import type { AppStop } from "@/lib/app/queries";
 
 const hasAccess = (s: AppStop) => Boolean(s.floor || s.parking || s.bedrooms !== null || s.lift !== null);
 
 /** Collection or Delivery box: address and Directions always shown; a tap opens floor, lift and parking. */
-export function StopsBox({ title, stops, note }: { title: string; stops: AppStop[]; note?: string }) {
+export function StopsBox({
+  title,
+  stops,
+  note,
+  onMyWay,
+}: {
+  title: string;
+  stops: AppStop[];
+  note?: string;
+  /** Who gets the "On My Way" text; without it there is no such button. */
+  onMyWay?: OnMyWayContact;
+}) {
   const [open, setOpen] = useState(false);
   const expandable = stops.some(hasAccess);
 
@@ -52,7 +64,10 @@ export function StopsBox({ title, stops, note }: { title: string; stops: AppStop
                 <dd>{s.bedrooms ?? "—"}</dd>
               </dl>
             ) : null}
-            <DirectionsLink address={s.address} />
+            <div className="mt-3 flex flex-wrap gap-2">
+              <DirectionsLink address={s.address} place={s.place} />
+              {onMyWay ? <OnMyWay contact={onMyWay} /> : null}
+            </div>
           </div>
         ))}
       </div>

@@ -21,9 +21,9 @@ export function LinesBox({
   return (
     <Box title="Products & services" action={action}>
       {lines.length === 0 ? <p className="text-sm text-ink-soft">No items yet.</p> : null}
-      <ul className="space-y-2">
+      <ul className="divide-y divide-line">
         {lines.map((l, i) => (
-          <li key={i} className="flex justify-between gap-3 text-sm text-ink">
+          <li key={i} className="flex justify-between gap-3 py-3 text-sm text-ink first:pt-0 last:pb-0">
             <span className="min-w-0">
               <span className="font-bold">{l.name}</span> × {l.quantity} at {formatGBP(l.unitPrice)}
               {l.description ? <span className="block whitespace-pre-wrap text-ink-soft">{l.description}</span> : null}

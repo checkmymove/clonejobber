@@ -106,7 +106,7 @@ function DayBlock({ visit }: { visit: AppVisit }) {
     : [visit.window.start, visit.window.end].filter(Boolean).map(formatClock12).join(" – ");
   const body = (
     <div className={`rounded-xl border border-line border-l-4 bg-card p-3 text-sm ${done ? "border-l-slate-400 text-ink-mute line-through" : "border-l-accent text-ink"}`}>
-      <p className="font-bold">{visit.clientName || visit.title}</p>
+      <p className="font-bold">{visit.clientName || visit.title} - {visit.service}</p>
       <p>{time}</p>
       <p className="truncate">{visit.address}</p>
     </div>

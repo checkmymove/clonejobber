@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { DirectionsLink } from "@/components/app/directions-link";
+import { locate, type LatLng } from "@/lib/geo/geocode";
 import { PropertyExtrasButton } from "@/components/properties/property-extras-button";
 import { formatCustomValue, type CustomFieldType } from "@/lib/properties/custom-fields";
 import type { ReactNode } from "react";
@@ -61,7 +63,6 @@ import {
   getProperties,
   getTags,
   getWorkOverview,
-  mapLink,
   type WorkItem,
 } from "@/lib/clients/crm-queries";
 import {
@@ -357,6 +358,19 @@ export default async function ClientDetailPage({
   const { unsaved: requestProps, savedDates } =
     tab === "info" ? await getRequestProperties(id, properties) : { unsaved: [], savedDates: {} };
 
+  const mapAddress = (street: string, city: string, postcode: string) => [street, city, postcode].filter(Boolean).join(", ");
+  const places = tab === "info"
+    ? await locate([
+        ...properties.map((p) => mapAddress(p.address_line, p.city, p.postcode)),
+        ...requestProps.map((r) => mapAddress(r.address, "", r.postcode)),
+      ])
+    : new Map<string, LatLng>();
+  const directions = (address: string) => (
+    <DirectionsLink address={address} place={places.get(address) ?? null} className={ghostButton}>
+      <MapPin size={20} />
+    </DirectionsLink>
+  );
+
   const fullName = `${c.title ? c.title + " " : ""}${c.first_name} ${c.last_name}`.trim();
   const base = `/clientes/${id}`;
   /** Current URL with some params changed (empty values dropped). */
@@ -552,9 +566,7 @@ export default async function ClientDetailPage({
                               ) : null}
                             </h5>
                             <div className="flex shrink-0 items-center gap-2">
-                              <a href={mapLink(p)} target="_blank" rel="noreferrer" aria-label="View on map" className={ghostButton}>
-                                <MapPin size={20} />
-                              </a>
+                              {directions(mapAddress(p.address_line, p.city, p.postcode))}
                               <PropertyExtrasButton
                                 clientId={id}
                                 propertyId={p.id}
@@ -655,15 +667,7 @@ export default async function ClientDetailPage({
                               </span>
                             </h5>
                             <div className="flex shrink-0 items-center gap-2">
-                              <a
-                                href={mapLink({ address_line: r.address, city: "", postcode: r.postcode })}
-                                target="_blank"
-                                rel="noreferrer"
-                                aria-label="View on map"
-                                className={ghostButton}
-                              >
-                                <MapPin size={20} />
-                              </a>
+                              {directions(mapAddress(r.address, "", r.postcode))}
                               <DialogButton title="Save as property" ariaLabel="Save as property" className={ghostButton} label={<Pencil size={19} />}>
                                 <PropertyForm
                                   action={addProperty.bind(null, id)}

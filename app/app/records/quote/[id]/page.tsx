@@ -12,7 +12,7 @@ import { Box, PageTitle } from "@/components/app/ui";
 import { sendDraftFor } from "@/lib/app/forms";
 import { archiveQuoteFromApp, setQuoteStatusFromApp } from "@/lib/app/funnel-actions";
 import { ownsRecord } from "@/lib/app/office";
-import { requestStops } from "@/lib/app/queries";
+import { locateStops, requestStops } from "@/lib/app/queries";
 import { requireManager } from "@/lib/auth/member";
 import { getValidAccessToken } from "@/lib/email/google";
 import { formatDateNumericLondon, formatGBP } from "@/lib/format";
@@ -39,7 +39,7 @@ export default async function AppQuote({ params }: { params: Promise<{ id: strin
   const open = !archived && !q.job_id;
   const waiting = ["draft", "sent", "changes_requested"].includes(q.status);
   const convertible = open && q.status !== "rejected" && q.status !== "expired";
-  const stops = request ? requestStops(request) : null;
+  const stops = request ? await locateStops(requestStops(request)) : null;
   return (
     <>
       <PageTitle title={`Quote ${q.number}`} subtitle={q.client_name} back="/app/search?kind=quotes" />

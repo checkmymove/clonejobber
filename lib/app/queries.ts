@@ -7,7 +7,9 @@ import { getRequestDetail, type AdminRequestDetail } from "@/lib/requests/querie
 import { getTodaysAppointments, type Appointment } from "@/lib/team/queries";
 import { categoryLabel, jobRef } from "@/lib/team/time";
 import { getSheetEntries } from "@/lib/team/timesheets";
-import { PACKING_VISIT_TITLE, REMOVAL_VISIT_TITLE } from "@/lib/jobs/visit-kinds";
+import { locate } from "@/lib/geo/geocode";
+import type { Place } from "@/lib/geo/directions";
+import { isPackingVisit, visitService } from "@/lib/jobs/visit-kinds";
 import { crewInstructions, hidePrices, splitInstructions, stripAmounts } from "@/lib/app/text";
 
 /**
@@ -20,24 +22,18 @@ export type AppVisit = Pick<
   | "id" | "kind" | "title" | "clientName" | "service" | "address" | "deliveryAddress"
   | "window" | "status" | "people" | "seconds" | "location"
 > & {
+  /** YYYY-MM-DD. */
+  date: string;
   /** Completed without the customer's signature. */
   unsigned: boolean;
   /** Has a visit screen. */
   open: boolean;
 };
 
-const DEFAULT_SERVICE = "Removal Service";
-
 export async function getAppDay(member: Member, requestedDay?: string) {
   const data = await getTodaysAppointments(member.companySlug, requestedDay);
   const admin = member.role === "admin";
   const mine = admin ? data.appointments : data.appointments.filter((a) => a.people.some((p) => p.id === member.memberId));
-  // The service is the job's title; a visit's own title repeats the client's name.
-  const jobIds = [...new Set(mine.map((a) => a.jobId).filter((id): id is string => Boolean(id)))];
-  const jobs = jobIds.length
-    ? await sql<{ id: string; title: string }[]>`select id, title from jobs where id = any(${jobIds}::uuid[])`
-    : [];
-  const titles = new Map(jobs.map((j) => [j.id, j.title.trim()]));
   const ids = mine.filter((a) => a.kind === "visit").map((a) => a.id);
   const [exact, skipped] = await Promise.all([getExactTimes(ids), getUnsignedVisits(ids)]);
   const words = admin ? (text: string) => text : hidePrices;
@@ -49,21 +45,24 @@ export async function getAppDay(member: Member, requestedDay?: string) {
         ? { ...p, seconds: exact.get(`${a.id}:${p.id}`) ?? p.seconds }
         : { ...p, seconds: 0, runningSince: null },
     );
+    const visit = a.kind === "visit";
     return {
     id: a.id,
+    date: data.day,
     kind: a.kind,
     title: words(a.title),
     clientName: a.clientName,
-    service: a.kind === "visit" ? words(titles.get(a.jobId ?? "") || "") || DEFAULT_SERVICE : a.service,
+    service: visit ? visitService(a.service) : a.service,
     address: places(a.address),
-    deliveryAddress: places(a.deliveryAddress),
+    // Packing happens at the collection: the delivery address only matters on the removal day.
+    deliveryAddress: visit && isPackingVisit(a.service) ? "" : places(a.deliveryAddress),
     window: a.window,
     status: a.status,
     people,
     seconds: people.reduce((sum, p) => sum + p.seconds, 0),
     location: a.location,
     unsigned: a.status === "completed" && skipped.has(a.id),
-    open: a.kind === "visit" && Boolean(a.jobId),
+    open: visit && Boolean(a.jobId),
     };
   });
   return {
@@ -105,7 +104,15 @@ export type AppStop = {
   lift: boolean | null;
   parking: string;
   bedrooms: number | null;
+  /** For the navigation app; null until locateStops, or when the address has no known postcode. */
+  place: Place | null;
 };
+
+export async function locateStops<T extends { collections: AppStop[]; deliveries: AppStop[] }>(stops: T): Promise<T> {
+  const places = await locate([...stops.collections, ...stops.deliveries].map((s) => s.address));
+  const at = (s: AppStop): AppStop => ({ ...s, place: places.get(s.address) ?? null });
+  return { ...stops, collections: stops.collections.map(at), deliveries: stops.deliveries.map(at) };
+}
 
 function stop(
   address: string | null | undefined,
@@ -121,6 +128,7 @@ function stop(
     lift: lift ?? null,
     parking: parking?.trim() ?? "",
     bedrooms: bedrooms ?? null,
+    place: null,
   };
 }
 
@@ -147,13 +155,13 @@ export async function getAppVisit(member: Member, visitId: string) {
 
   const [job] = await sql<
     {
-      id: string; number: string; title: string; total: number; instructions: string; client_id: string;
+      id: string; number: string; total: number; instructions: string; client_id: string;
       closed: boolean; visit_done: boolean; invoice_id: string | null;
       pickup_address: string | null; delivery_address: string | null; quote_inventory: string;
       request_id: string | null; client_title: string; client_name: string; client_phone: string;
     }[]
   >`
-    select j.id, j.number, j.title, j.total, j.client_id, j.status in ('done', 'cancelled') as closed,
+    select j.id, j.number, j.total, j.client_id, j.status in ('done', 'cancelled') as closed,
            v.status = 'done' as visit_done,
            (select i.id from invoices i where i.job_id = j.id and i.status <> 'cancelled'
             order by i.created_at limit 1) as invoice_id, coalesce(j.instructions, '') as instructions,
@@ -173,7 +181,7 @@ export async function getAppVisit(member: Member, visitId: string) {
   if (!job) return null;
 
   const ready = await fieldTablesReady();
-  const [lines, visits, request, timer, checklist, notes, files, openElsewhere] = await Promise.all([
+  const [lines, visits, request, timer, crew, checklist, notes, files, openElsewhere] = await Promise.all([
     sql<{ name: string; description: string; quantity: number; total: number }[]>`
       select name, description, quantity::float as quantity, total
       from job_line_items where job_id = ${job.id} order by sort
@@ -189,7 +197,8 @@ export async function getAppVisit(member: Member, visitId: string) {
       order by (v.id = ${visitId}) desc, v.visit_date nulls last, v.sort
     `,
     job.request_id ? getRequestDetail(job.request_id) : null,
-    getVisitTimer(member, visitId),
+    admin ? null : getVisitTimer(member, visitId),
+    admin ? getCrewClocks(visitId) : [],
     ready ? getChecklist(visitId) : null,
     ready ? getNotes(member, job.id) : [],
     admin ? listClientFiles(job.client_id, job.request_id) : [],
@@ -212,13 +221,18 @@ export async function getAppVisit(member: Member, visitId: string) {
   const instructions = splitInstructions(crewInstructions(job.instructions), deliveries.map((s) => s.address));
   if (instructions.delivery) deliveries.push(stop(instructions.delivery, ""));
 
+  const stops = await locateStops({ collections: collections.map(clean), deliveries: deliveries.map(clean) });
+
   return {
     id: visitId,
     number: jobRef(job.number),
     done: job.visit_done,
     /** Completing it leaves the job with no open visit: a manager then decides what happens to the job. */
     last: openElsewhere[0].n === 0,
+    /** A collaborator's own clock. */
     timer,
+    /** A manager keeps everyone's, and needs no team record of their own for it. */
+    crew: admin ? { people: crew, now: new Date().toISOString() } : null,
     ready,
     checklist,
     notes,
@@ -230,12 +244,10 @@ export async function getAppVisit(member: Member, visitId: string) {
     inventoryPhotos: (request?.files ?? []).map((f) => ({ href: `/app/files/request/${f.id}`, name: f.file_name })),
     /** Managers only: these ids also open desktop and client pages. */
     office: admin ? { jobId: job.id, clientId: job.client_id, invoiceId: job.invoice_id, closed: job.closed } : null,
-    service: words(job.title.trim()) || DEFAULT_SERVICE,
     clientName: [/^(no title|none)$/i.test(job.client_title.trim()) ? "" : job.client_title, job.client_name].map((v) => v.trim()).filter(Boolean).join(" "),
     clientPhone: job.client_phone,
     instructions: words(instructions.rest),
-    collections: collections.map(clean),
-    deliveries: deliveries.map(clean),
+    ...stops,
     lines: lines.map((l) => ({
       name: words(l.name) || "Item",
       description: words(l.description),
@@ -245,13 +257,10 @@ export async function getAppVisit(member: Member, visitId: string) {
     total: admin ? job.total : null,
     visits: visits.map((v) => ({
       ...v,
-      // Only the kinds the office gives a visit; other titles just repeat the client's name.
-      title: [PACKING_VISIT_TITLE, REMOVAL_VISIT_TITLE].includes(v.title) ? v.title : "",
+      title: visitService(v.title),
       instructions: words(v.instructions),
     })),
     inventory: places(request?.inventory_description?.trim() || job.quote_inventory.trim()),
-    packing: request ? { service: request.needs_packing_service, materials: request.needs_packing_materials } : null,
-    hours: request?.estimated_hours[0] ?? "",
   };
 }
 
@@ -272,6 +281,24 @@ async function getVisitTimer(member: Member, visitId: string) {
     where t.member_id = ${member.memberId} and (t.visit_id = ${visitId} or t.ended_at is null)
   `;
   return { ...row, now: new Date().toISOString() };
+}
+
+export type CrewClock = { id: string; name: string; seconds: number; running: boolean };
+
+/** Everyone on the visit (assigned, or with time on it) and their clock there. Managers only. */
+async function getCrewClocks(visitId: string): Promise<CrewClock[]> {
+  return sql<CrewClock[]>`
+    select m.id, m.name,
+           coalesce(sum(greatest(0, extract(epoch from (
+             coalesce((to_jsonb(t) ->> 'stopped_at')::timestamptz, t.ended_at, now()) - t.started_at)))), 0)::int as seconds,
+           coalesce(bool_or(t.id is not null and t.ended_at is null), false) as running
+    from team_members m
+    left join time_entries t on t.member_id = m.id and t.visit_id = ${visitId}
+    where t.id is not null
+       or exists (select 1 from job_visit_members vm where vm.visit_id = ${visitId} and vm.member_id = m.id)
+    group by m.id, m.name, m.sort
+    order by m.sort, m.name
+  `;
 }
 
 export type AppChecklist = {

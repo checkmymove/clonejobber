@@ -1,5 +1,6 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
+import { extractPostcode } from "@/lib/geo/postcode";
 
 export type LatLng = { lat: number; lng: number };
 
@@ -48,4 +49,14 @@ export async function geocodePostcodes(postcodes: string[]): Promise<Map<string,
     if (hit) out.set(p, hit);
   }
   return out;
+}
+
+/** Coordinates of each address, from its postcode. */
+export async function locate(addresses: string[]): Promise<Map<string, LatLng>> {
+  const postcodes = new Map(addresses.map((a) => [a, extractPostcode(a)]));
+  const found = await geocodePostcodes([...postcodes.values()].filter((p): p is string => Boolean(p)));
+  return new Map([...postcodes].flatMap(([address, p]) => {
+    const place = p ? found.get(p) : undefined;
+    return place ? [[address, place] as const] : [];
+  }));
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Avatar, LiveClock } from "@/components/team/team-ui";
 import type { AppVisit } from "@/lib/app/queries";
+import { formatDateNumericLondon } from "@/lib/format";
 import { formatClock12 } from "@/lib/schedule/dates";
 
 const STATUS: Partial<Record<AppVisit["status"], { label: string; className: string }>> = {
@@ -16,13 +17,16 @@ export function VisitCard({ visit, now, fill = false }: { visit: AppVisit; now: 
   const time = visit.window.anytime
     ? "Anytime"
     : [visit.window.start, visit.window.end].filter(Boolean).map(formatClock12).join(" – ");
+  const clock = visit.seconds > 0 || running;
   const body = (
     <article className={`rounded-2xl border border-line bg-card p-4 ${fill ? "h-full" : ""}`}>
       <div className="flex items-start justify-between gap-3">
         <h3 className="min-w-0 text-[15px] font-extrabold text-ink">
-          {visit.clientName || visit.title} <span className="font-semibold text-ink-soft">· {visit.service}</span>
+          {visit.clientName || visit.title}
+          {/* The clock takes the room beside the name, so the service moves to its own line. */}
+          <span className={`font-semibold text-ink-soft ${clock ? "block" : ""}`}>{clock ? "" : " - "}{visit.service}</span>
         </h3>
-        {visit.seconds > 0 || running ? (
+        {clock ? (
           <LiveClock
             seconds={visit.seconds}
             runningSince={running}
@@ -32,7 +36,7 @@ export function VisitCard({ visit, now, fill = false }: { visit: AppVisit; now: 
         ) : null}
       </div>
       <p className="mt-1 flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-soft">
-        {time}
+        {formatDateNumericLondon(visit.date)} · {time}
         {status ? (
           <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${status.className}`}>{status.label}</span>
         ) : null}

@@ -12,7 +12,7 @@ import { Box, PageTitle } from "@/components/app/ui";
 import { sendDraftFor } from "@/lib/app/forms";
 import { archiveRequestFromApp } from "@/lib/app/funnel-actions";
 import { ownsRecord } from "@/lib/app/office";
-import { requestStops } from "@/lib/app/queries";
+import { locateStops, requestStops } from "@/lib/app/queries";
 import { requireManager } from "@/lib/auth/member";
 import { getValidAccessToken } from "@/lib/email/google";
 import { formatDateNumericLondon } from "@/lib/format";
@@ -30,7 +30,7 @@ export default async function AppRequest({ params }: { params: Promise<{ id: str
     getRequestDetail(id), getQuoteIdForRequest(id), sendDraftFor("request", id), getValidAccessToken(member.companyId).catch(() => null),
   ]);
   if (!r) notFound();
-  const stops = requestStops(r);
+  const stops = await locateStops(requestStops(r));
   const archived = r.status === "archived";
   const facts: [string, string][] = [
     ["Move date", r.move_date ? `${formatDateNumericLondon(r.move_date)}${r.move_time ? ` at ${r.move_time}` : ""}` : "Not set"],

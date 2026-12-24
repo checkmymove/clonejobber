@@ -14,7 +14,7 @@ import { canOpenJob } from "@/lib/app/access";
 import { getJobFieldWork } from "@/lib/app/field-work";
 import { amountInput, catalogChoices, lineInputs, sendDraftFor, teamChoices } from "@/lib/app/forms";
 import { invoiceJobFromApp, setJobOpenFromApp } from "@/lib/app/funnel-actions";
-import { requestStops } from "@/lib/app/queries";
+import { locateStops, requestStops } from "@/lib/app/queries";
 import { requireManager } from "@/lib/auth/member";
 import { getValidAccessToken } from "@/lib/email/google";
 import { formatDateNumericLondon, formatDateTimeLondon, formatGBP } from "@/lib/format";
@@ -47,10 +47,12 @@ export default async function AppJob({ params }: { params: Promise<{ id: string 
   const closed = j.status === "done" || j.status === "cancelled";
   const invoice = j.invoices.find((i) => i.status !== "cancelled");
   const minutes = estimatedMinutes(request?.estimated_hours ?? []);
-  const stop = (address: string) => (address ? [{ address, floor: "", lift: null, parking: "", bedrooms: null }] : []);
-  const stops = request
-    ? requestStops(request)
-    : { collections: stop(j.pickup_address || j.property_address), deliveries: stop(j.delivery_address) };
+  const stop = (address: string) => (address ? [{ address, floor: "", lift: null, parking: "", bedrooms: null, place: null }] : []);
+  const stops = await locateStops(
+    request
+      ? requestStops(request)
+      : { collections: stop(j.pickup_address || j.property_address), deliveries: stop(j.delivery_address) },
+  );
   const signed = new Map(field.signatures.map((s) => [s.visitId, s]));
   // A move with packing has two kinds of visit: offer the ones still to be scheduled.
   const missing = j.needs_packing ? [PACKING_VISIT_TITLE, REMOVAL_VISIT_TITLE].filter((t) => !visits.some((v) => v.title === t)) : [];
